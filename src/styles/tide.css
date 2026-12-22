@@ -1972,6 +1972,13 @@ svg use {
   transition: color 700ms var(--ease-soft);
 }
 
+.tide-brand__logo {
+  display: block;
+  height: 26px;
+  width: auto;
+  filter: drop-shadow(0 2px 12px rgba(0, 0, 0, 0.5));
+  user-select: none;
+}
 .tide-brand__name {
   font-family: var(--font-brand);
   font-size: 25px;
@@ -3511,6 +3518,10 @@ svg use {
 
   .tide-brand__name {
     font-size: 21px;
+  }
+
+  .tide-brand__logo {
+    height: 22px;
   }
 
   .tide-brand__mark {

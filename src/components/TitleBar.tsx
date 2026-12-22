@@ -1,5 +1,6 @@
 import { Download, Minus, X } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+import brandLogo from '../assets/brand/wuthering-waves-logo.png';
 
 export type WindowAction = 'minimize' | 'close';
 export type ConnectionState = 'loading' | 'ready' | 'error';
@@ -53,7 +54,7 @@ export function TitleBar({
         <span className="tide-brand__mark">
           <BrandMark size={25} />
         </span>
-        <span className="tide-brand__name">鸣潮</span>
+        <img className="tide-brand__logo" src={brandLogo} alt="鸣潮" draggable={false} />
         <span className="tide-brand__rule" aria-hidden="true" />
         <span className="tide-brand__sub">潮汐驾驶台</span>
       </div>
