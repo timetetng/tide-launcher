@@ -1,0 +1,102 @@
+# 新用户后端安装与连接指南
+
+> **先读这一段**：潮汐启动台的公开 exe 包含桌面界面、状态编排和桥接脚本，**不包含**朋友 timetetng 的后端程序 `ww-manager`、Python 环境或游戏本体。只下载 exe 时浏览器/界面预览能打开，但要使用真实的启动、切服、更新、校验和清理功能，需要在本机安装 `ww-manager` 并告诉启动台游戏在哪。整个过程都在你自己的电脑上完成，不需要注册潮汐账号，也不需要连接项目作者的电脑。
+
+## 它是怎么连接后端的
+
+```text
+潮汐启动台.exe
+   │ 在本机找到 ww.exe / Python
+   ▼
+ww-manager（你安装的后端）── 读写本机游戏目录
+```
+
+“已连接 ww-manager 2.5.4”表示启动台找到了后端且成功读出版本，不是联网登录，也没有远程服务器。
+
+## 第一步：安装后端 `ww-manager`
+
+后端由朋友 **timetetng** 独立开发维护，源代码、说明和更新都在其仓库：<https://github.com/timetetng/wutheringwaves-cli-manager>。本项目不分发它；请以该仓库的安装说明为准。
+
+上游 README 当前推荐的 Windows 方式是先安装 [uv](https://docs.astral.sh/uv/)，再安装 `ww-manager`。下面只是上游推荐流程的摘录，网络或版本问题请查看上游说明：
+
+```powershell
+# 安装 uv（二选一；已安装可跳过）。安装完请关闭并重新打开 PowerShell。
+winget install --id=astral-sh.uv -e
+
+# 或使用上游 README 给出的 PowerShell 安装命令：
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+
+# 重新打开终端后确认 uv 可用，再安装后端
+uv --version
+uv tool install ww-manager
+
+# 检查 ww 命令确实能运行
+ww --version
+```
+
+如果 `ww --version` 提示找不到命令，先重开终端；也可以直接运行下面“默认安装路径”里的 `ww.exe` 全路径。
+
+**版本兼容提示**：本项目真机验证环境是朋友提供的 `ww-manager 2.5.4`（`dev d5971430` 快照）。上游仍在更新，`uv tool install ww-manager` 默认可能拿到更新版本；桥接依赖部分内部接口，最新版并非自动等于经过验证。若连接或工具报错，请先向朋友确认与 v0.7.0 兼容的版本，再按上游说明指定版本或回退。不要为了试软件就修改或删除真实游戏文件，先用游戏目录的只读状态测试。
+
+## 第二步：确认默认安装路径
+
+使用 uv 工具安装时，Windows 默认通常会落在用户的 Roaming AppData 下。**`<你的Windows用户名>` 应替换为实际用户名，不要照抄尖括号。**
+
+| 用途 | 默认位置 |
+|---|---|
+| 后端工具目录 | `%APPDATA%\uv\tools\ww-manager` |
+| 命令行程序 `ww.exe` | `%APPDATA%\uv\tools\ww-manager\Scripts\ww.exe` |
+| 后端自带的 Python | `%APPDATA%\uv\tools\ww-manager\Scripts\python.exe` |
+| 启动台自己的配置 | `%LOCALAPPDATA%\WwLauncher\config.ini` |
+
+把 `%APPDATA%` 展开后，通常是：
+
+```text
+C:\Users\<你的Windows用户名>\AppData\Roaming\uv\tools\ww-manager\Scripts\ww.exe
+C:\Users\<你的Windows用户名>\AppData\Roaming\uv\tools\ww-manager\Scripts\python.exe
+```
+
+启动台会在几个 uv 常见位置自动查找 `ww.exe` 和对应的 `python.exe`；你的 Windows 用户目录如果被重定向、或者把 uv 工具装到了自定义目录，就需要在下一步的 `config.ini` 明确写 `WwExe=`（见下文）。高级用户也可以用环境变量 `WW_LAUNCHER_WW_EXE` 与 `WW_LAUNCHER_PYTHON` 显式指定两个路径。
+
+## 第三步：告诉启动台游戏目录
+
+当前公开版假设 `%LOCALAPPDATA%\WwLauncher\config.ini` 已经配置好游戏位置。新电脑没有此文件时，启动台会提示找不到游戏目录或 `ww.exe`。**不要提交这个文件到 Git**，每个人电脑上的路径不同。
+
+1. 在文件资源管理器地址栏输入 `%LOCALAPPDATA%\WwLauncher` 并回车；没有该文件夹就新建一个。
+2. 用记事本新建 `config.ini`，按你的实际安装位置填写。下面是一个示例，**所有路径都要换成你自己的**：
+
+```ini
+WwExe=C:\Users\你的Windows用户名\AppData\Roaming\uv\tools\ww-manager\Scripts\ww.exe
+GameDir=D:\Games\Wuthering Waves\Wuthering Waves Game
+GameExe=D:\Games\Wuthering Waves\Wuthering Waves Game\Wuthering Waves.exe
+GameTier=auto
+GameArgs=
+```
+
+- `GameDir`：指向包含 `Wuthering Waves.exe` 和启动配置的游戏目录，常见形式是外层的 `Wuthering Waves` 下的 `Wuthering Waves Game` 文件夹。请以自己电脑实际位置为准，不要直接复制示例盘符。
+- `GameExe`：游戏可执行文件；如果省略，启动台默认用 `GameDir` 下的 `Wuthering Waves.exe`。
+- `WwExe`：上一步 `Scripts\ww.exe` 的实际路径。安装位置标准时启动台也会自动探测，但写出来最明确。
+- `GameTier`：一般保持 `auto`，让启动台读取当前画质档位。
+- 文件建议使用 UTF-8 保存。保存后重新打开启动台，右上角应显示「已连接 ww-manager …」并能读取到当前服务器与游戏版本。
+
+> 你现在个人电脑上的配置是早期启动台生成的历史文件，所以能直接显示“已连接”。新用户必须自己完成以上步骤；公开 Release 不会带上你的私人路径。
+
+## 第四步：先只读验证，再使用真实功能
+
+```powershell
+# 先确认上游后端能直接读取你的目录（只读，不会下载或删除）
+ww --path "D:\Games\Wuthering Waves\Wuthering Waves Game" status
+```
+
+看到真实的服务器、版本、画质档位后，再打开潮汐启动台。先试“刷新状态”和只读的清理预览；下载、应用更新、清理、卸载和强制结束进程会真实修改文件或结束进程，请先读确认提示并做好备份。
+
+如果仍显示未连接：
+
+1. 在 PowerShell 运行 `& "$env:APPDATA\uv\tools\ww-manager\Scripts\ww.exe" --version`，确认 `ww.exe` 路径真实存在且能运行。
+2. 确认 `config.ini` 位于当前用户的 `%LOCALAPPDATA%\WwLauncher\`，不是仓库目录或别人电脑上的 `C:\Users\...`。
+3. 确认 `WwExe=`、`GameDir=` 指向本机存在的文件/文件夹，且 `GameDir` 内能看到 `Wuthering Waves.exe`。
+4. 将启动台完全退出再打开；仍失败时附上打码后的错误信息、Windows 版本、`ww --version` 和上游版本或提交（不要附账号、令牌、完整个人路径）。
+
+## 想彻底告别手工配置？
+
+这份文档解决“知道后端去哪装、路径在哪里”的问题，但手工安装 uv 和编辑 `config.ini` 对普通用户仍然偏高门槛。更完整的产品体验需要在后续版本中做首次运行连接向导（浏览选择游戏目录、自动探测 `ww.exe`、保存并诊断）或经朋友确认兼容版本后随安装器分发后端运行时。当前 Release 如实标注为未内置后端，不能把仅下载 exe 描述为开箱即用。

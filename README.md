@@ -8,6 +8,8 @@
 
 > **许可证**：本项目原创代码、文档、默认背景与自绘图标采用 [MIT License](LICENSE)，允许使用、修改、分发和商用，只需保留版权与许可声明。朋友 timetetng 的 `ww-manager` 以及第三方依赖也是各自的开源许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
+> **新用户请先看后端安装**：Release 里的 exe **不包含 `ww-manager` 后端、Python 环境或游戏**，不是下载后双击即可使用全部真实功能的完整安装器。真实功能需要先在本机安装 [timetetng/wutheringwaves-cli-manager](https://github.com/timetetng/wutheringwaves-cli-manager)，再把游戏目录配置到 `%LOCALAPPDATA%\WwLauncher\config.ini`。官方安装方式、默认 `ww.exe` / `python.exe` 路径和可直接照填的配置示例见 **[新用户后端安装与连接指南](docs/BACKEND-SETUP.md)**。
+
 ![开源版默认外观：夜潮壁纸、潮汐驾驶台与原创图标](docs/screenshots/default-night.png)
 
 <sub>上图是**开源版**在浏览器演示模式下的实际画面，使用仓库自带的原创背景「夜潮」。浏览器模式只展示交互与模拟数据；安装为 Tauri 桌面程序并配置好 `ww-manager` 后才会调用真实功能。</sub>
@@ -80,7 +82,7 @@ pnpm tauri build --no-bundle
 
 如果要公开发布自己编译的二进制，建议为 release 构建设置 `RUSTFLAGS` 的 `--remap-path-prefix`，把本机用户名对应的 Cargo 缓存路径与项目路径替换为不含个人信息的占位路径；否则 Rust 的报错位置字符串可能带有本机目录。发布前也应重新核对二进制内没有本机路径或意外打包的本地素材。
 
-真实功能还需要在本机自行安装并配置 [ww-manager](https://github.com/timetetng/wutheringwaves-cli-manager) 以及正版游戏。原个人版验证环境使用 `ww-manager 2.5.4`（`dev d5971430` 快照）；上游仍在演进，桥接依赖其内部接口，更新上游后请重新测试。**本项目不附带游戏本体、账号或上游安装器。**
+真实功能还需要在本机自行安装并配置 [ww-manager](https://github.com/timetetng/wutheringwaves-cli-manager) 以及正版游戏，详细步骤（安装命令、默认安装路径、`config.ini` 示例、只读排查）见 **[新用户后端安装与连接指南](docs/BACKEND-SETUP.md)**。原个人版验证环境使用 `ww-manager 2.5.4`（`dev d5971430` 快照）；上游仍在演进，桥接依赖其内部接口，更新上游后请重新测试。**本项目不附带游戏本体、账号或上游安装器；当前公开 exe 需要用户自行准备后端，尚不是开箱即用的完整安装器。**
 
 ## 真实功能的安全边界
 
