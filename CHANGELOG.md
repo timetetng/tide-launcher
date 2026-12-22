@@ -1,5 +1,13 @@
 # 更新记录
 
+## 未发布 — 后端自动安装与首次向导（2026-12-23）
+
+- 首次运行向导：检测到没有 ww-manager 后端或没配置游戏目录时，启动后弹出「初始化启动台」。
+  - 一键安装 ww-manager：下载官方 uv 发布包到 `%LOCALAPPDATA%\WwLauncher\backend\uv`，再用 `uv tool install ww-manager --python 3.13` 把 ww-manager、托管 Python 3.13 和其它依赖装进启动器自己的 `backend` 目录（`tools/`、`bin/`、`python/`），并自动写入 `WwExe=`。
+  - 选择游戏目录：调用 Windows 文件夹选择框，自动识别 `Wuthering Waves.exe`（也支持选外层目录），校验后写入 `GameDir=` / `GameExe=`。
+- 后端版本更新：启动时通过已安装的 ww-manager Python 查询 PyPI 最新版本；有新版时标题栏显示「更新 ww-manager x.y.z」，点击后走 `uv tool upgrade ww-manager`（自己安装的 uv tool 安装用本机 uv，其余非 uv 安装仍提示手动 `ww update`）。
+- 新增 Tauri 命令：`backend_info`、`backend_install`、`backend_update`、`pick_game_dir`、`set_game_dir`；`config.ini` 写入统一为保留原有注释/BOM/换行的 `save_launcher_values`。
+
 ## 上线后文档补充 — 2026-12-23
 
 - 新增 [新用户后端安装与连接指南](docs/BACKEND-SETUP.md)：明确公开 exe 不含 `ww-manager` 后端与 Python 环境，列出上游安装命令、默认 `ww.exe` / `python.exe` 路径、`%LOCALAPPDATA%\WwLauncher\config.ini` 示例和只读排查步骤。

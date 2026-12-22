@@ -4,6 +4,7 @@
 //! the narrow commands below; every process invocation uses fixed programs
 //! and separate arguments (no shell string is ever built from user input).
 
+mod backend;
 mod cleanup;
 mod config;
 mod download;
@@ -165,6 +166,39 @@ async fn force_kill() -> Result<process::KillResult, String> {
 }
 
 #[tauri::command]
+async fn backend_info() -> Result<backend::BackendInfo, String> {
+    blocking(backend::info).await
+}
+
+#[tauri::command]
+async fn backend_install(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<backend::BackendInfo, String> {
+    let state = state.inner().clone();
+    blocking(move || backend::install(&app, &state)).await?
+}
+
+#[tauri::command]
+async fn backend_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<backend::BackendInfo, String> {
+    let state = state.inner().clone();
+    blocking(move || backend::update(&app, &state)).await?
+}
+
+#[tauri::command]
+async fn pick_game_dir() -> Result<Option<backend::GameDirPick>, String> {
+    blocking(backend::pick_game_dir).await?
+}
+
+#[tauri::command]
+async fn set_game_dir(path: String) -> Result<backend::BackendInfo, String> {
+    blocking(move || backend::set_game_dir(&path)).await?
+}
+
+#[tauri::command]
 async fn get_latest_versions() -> Result<versions::LatestVersions, String> {
     blocking(versions::latest).await
 }
@@ -233,6 +267,11 @@ pub fn run() {
             system_action,
             force_kill,
             get_latest_versions,
+            backend_info,
+            backend_install,
+            backend_update,
+            pick_game_dir,
+            set_game_dir,
         ])
         .run(context)
         .expect("error while running 鸣潮启动台");

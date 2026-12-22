@@ -2107,3 +2107,121 @@ img {
     background: Highlight;
   }
 }
+
+/* First-run setup dialog --------------------------------------------------- */
+
+.setup-dialog__surface {
+  width: min(620px, calc(100vw - 48px));
+}
+
+.setup-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.setup-step {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px 18px;
+  background: rgba(9, 18, 24, 0.35);
+}
+
+.setup-step.is-done {
+  border-color: rgba(105, 207, 210, 0.42);
+}
+
+.setup-step__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.setup-step__index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  flex: none;
+}
+
+.setup-step.is-done .setup-step__index {
+  border-color: rgba(105, 207, 210, 0.42);
+  color: var(--porcelain-deep);
+}
+
+.setup-step__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.setup-step__copy {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.setup-step__copy code {
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.setup-step__path {
+  word-break: break-all;
+  color: var(--text-primary);
+}
+
+.setup-step__hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+
+.setup-step__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.setup-step__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-step__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(244, 182, 175, 0.4);
+  background: rgba(244, 182, 175, 0.08);
+  color: var(--danger-bright);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.setup-step__error svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.setup-dialog__footer {
+  gap: 12px;
+}
+
+.setup-dialog__footer .dialog-footnote {
+  flex: 1;
+}

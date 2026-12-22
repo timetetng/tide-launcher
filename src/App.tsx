@@ -3,6 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { createDemoApi, isTauriRuntime } from './api/demo';
 import { createTauriApi } from './api/tauri';
 import type {
+  BackendInfo,
   CacheMode,
   DownloadProgress,
   LaunchAlert,
@@ -33,6 +34,7 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { FullBleedBackdrop } from './components/FullBleedBackdrop';
 import { TitleBar, type ConnectionState, type WindowAction } from './components/TitleBar';
 import { ToolDialog } from './components/ToolDialog';
+import { SetupDialog } from './components/SetupDialog';
 import { LaunchAlertDialog } from './components/TransferDialogs';
 import {
   TideHelm,
@@ -146,6 +148,9 @@ export default function App() {
   const [selectedServer, setSelectedServer] = useState<ServerId | ''>('');
   const [toolMenuOpen, setToolMenuOpen] = useState(false);
   const [applyConfirmOpen, setApplyConfirmOpen] = useState(false);
+  const [backendInfo, setBackendInfo] = useState<BackendInfo | null>(null);
+  const [setupDismissed, setSetupDismissed] = useState(false);
+  const [backendBusy, setBackendBusy] = useState<'update' | null>(null);
 
   const runLock = useRef(false);
   const launchLock = useRef(false);
@@ -162,8 +167,10 @@ export default function App() {
   const utilityToggleRef = useRef<HTMLButtonElement>(null);
   const utilityPanelRef = useRef<HTMLDivElement>(null);
   const planIdentityRef = useRef('');
+  const backendBusyRef = useRef(false);
 
-  const running = busy !== null || toolJob !== null;
+  const backendUpdating = backendBusy !== null;
+  const running = busy !== null || toolJob !== null || backendUpdating;
   const downloadActive = download !== null;
   const hardToolJob = toolJob !== null && toolJob !== 'download';
   const operationActive =
@@ -171,6 +178,7 @@ export default function App() {
   operationActiveRef.current = operationActive;
   busyRef.current = busy;
   toolJobRef.current = toolJob;
+  backendBusyRef.current = backendUpdating;
   downloadRef.current = download;
 
   const publishDownload = (progress: DownloadProgress | null) => {
@@ -231,7 +239,7 @@ export default function App() {
     clearLeaveTimer();
     const check = () => {
       dismissTimer.current = null;
-      if (busyRef.current !== null || toolJobRef.current !== null) {
+      if (busyRef.current !== null || toolJobRef.current !== null || backendBusyRef.current) {
         dismissTimer.current = window.setTimeout(check, ACTIVITY_ENGAGED_RECHECK_MS);
         return;
       }
@@ -317,6 +325,16 @@ export default function App() {
     }
   };
 
+  /** Launcher-managed backend / first-run state; only meaningful in the native app. */
+  const refreshBackendInfo = async () => {
+    if (api.mode !== 'native') return;
+    try {
+      setBackendInfo(await api.backendInfo());
+    } catch {
+      // Backend info is best-effort; the status error still explains what failed.
+    }
+  };
+
   const handleRunEvent = (event: RunEvent) => {
     if (event.kind === 'log' && event.text) {
       const tone = asLogTone(event.tone);
@@ -328,6 +346,7 @@ export default function App() {
         tone !== 'error' &&
         busyRef.current === null &&
         toolJobRef.current === null &&
+        !backendBusyRef.current &&
         !runError
       ) {
         scheduleActivityDismiss();
@@ -392,6 +411,7 @@ export default function App() {
     void refreshLatestVersions();
     void refreshUpdateReminder();
     void refreshUpdatePlan();
+    void refreshBackendInfo();
     (async () => {
       try {
         unlisten = await api.listenRunEvents((event) => {
@@ -755,6 +775,55 @@ export default function App() {
     }
   };
 
+  const handleSetupFinished = () => {
+    setSetupDismissed(true);
+    void refreshBackendInfo();
+    void (async () => {
+      try {
+        applyStatus(await api.getStatus());
+      } catch {
+        // The regular status panel already shows the error if this fails.
+      }
+    })();
+    void refreshLatestVersions();
+    void refreshUpdateReminder();
+    void refreshUpdatePlan();
+  };
+
+  const handleBackendUpdate = async () => {
+    if (backendBusyRef.current || busyRef.current !== null || toolJobRef.current !== null) return;
+    setBackendBusy('update');
+    backendBusyRef.current = true;
+    clearDismissTimer();
+    clearLeaveTimer();
+    setRunError(false);
+    setLogs([]);
+    setActivityPhase('open');
+    setLiveMessage('正在更新 ww-manager…');
+    try {
+      const next = await api.backendUpdate();
+      setBackendInfo(next);
+      const message = next.version ? `ww-manager 已更新到 ${next.version}` : 'ww-manager 已更新';
+      setLiveMessage(message);
+      notify(message, 'success');
+      try {
+        applyStatus(await api.getStatus());
+      } catch {
+        // Status refresh is best-effort after an upgrade.
+      }
+      scheduleActivityDismiss();
+    } catch (error) {
+      const reason = errorText(error);
+      appendLog(`[错误] ${reason}`, 'error');
+      setRunError(true);
+      setLiveMessage(`更新 ww-manager 失败：${reason}`);
+      notify(`更新 ww-manager 失败：${reason}`, 'error');
+    } finally {
+      backendBusyRef.current = false;
+      setBackendBusy(null);
+    }
+  };
+
   const handleRefresh = async () => {
     if (refreshing || operationActiveRef.current) return;
     setRefreshing(true);
@@ -959,7 +1028,7 @@ export default function App() {
   // path is handled by Rust's CloseRequested hook, which stops the child and
   // saves the checkpoint immediately instead of refusing to close.
   const deckLocked =
-    busy !== null || hardToolJob || cacheSaving || killBusy || killConfirmOpen || applyConfirmOpen;
+    busy !== null || hardToolJob || cacheSaving || killBusy || killConfirmOpen || applyConfirmOpen || backendUpdating;
   const auxLocked = deckLocked || downloadActive || resumeBusy;
   const resumePromptVisible = pendingDownload !== null && resumePromptOpen && !download;
   const flowBlocked =
@@ -1085,6 +1154,15 @@ export default function App() {
           connection={statusPhase}
           toolVersion={status.ok ? status.toolVersion : undefined}
           connectionDetail={status.error}
+          backendUpdate={
+            backendInfo?.updateAvailable && backendInfo.latestVersion
+              ? {
+                  latest: backendInfo.latestVersion,
+                  busy: backendUpdating,
+                  onUpdate: () => void handleBackendUpdate(),
+                }
+              : undefined
+          }
         />
         <main className="tide-main" aria-busy={running}>
           <TideWallpaperControls
@@ -1222,6 +1300,19 @@ export default function App() {
           onCancel={handleApplyCancel}
         />
       )}
+
+      {api.mode === 'native' &&
+        backendInfo !== null &&
+        !setupDismissed &&
+        (!backendInfo.installed || !backendInfo.gameDir) && (
+          <SetupDialog
+            api={api}
+            info={backendInfo}
+            onInfoChange={setBackendInfo}
+            onFinished={handleSetupFinished}
+            onClose={() => setSetupDismissed(true)}
+          />
+        )}
 
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {liveMessage}

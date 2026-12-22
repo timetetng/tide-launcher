@@ -18,6 +18,28 @@ export interface StatusInfo {
   error: string | null;
 }
 
+export interface GameDirPick {
+  path: string;
+  gameExe: string;
+  detected: boolean;
+}
+
+/** Launcher-managed ww-manager backend and first-run setup state. */
+export interface BackendInfo {
+  installed: boolean;
+  managed: boolean;
+  version: string | null;
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  wwExe: string | null;
+  python: string | null;
+  uvReady: boolean;
+  gameDir: string | null;
+  gameExe: string | null;
+  gameDirMissing: string | null;
+  error: string | null;
+}
+
 export interface VersionCheckEntry {
   ok: boolean;
   version: string;
@@ -264,4 +286,9 @@ export interface LauncherApi {
   cleanupDelete(request: CleanupDeleteRequest): Promise<CleanupDeleteResult>;
   systemAction(action: 'open-dir' | 'config'): Promise<ActionResult>;
   forceKill(): Promise<KillResult>;
+  backendInfo(): Promise<BackendInfo>;
+  backendInstall(): Promise<BackendInfo>;
+  backendUpdate(): Promise<BackendInfo>;
+  pickGameDir(): Promise<GameDirPick | null>;
+  setGameDir(path: string): Promise<BackendInfo>;
 }

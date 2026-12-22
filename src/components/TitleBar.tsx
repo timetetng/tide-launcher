@@ -1,4 +1,4 @@
-import { Minus, X } from 'lucide-react';
+import { Download, Minus, X } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 
 export type WindowAction = 'minimize' | 'close';
@@ -10,6 +10,12 @@ interface TitleBarProps {
   connection: ConnectionState;
   toolVersion?: string;
   connectionDetail?: string | null;
+  /** Shown when a newer ww-manager backend is available on PyPI. */
+  backendUpdate?: {
+    latest: string;
+    busy: boolean;
+    onUpdate: () => void;
+  };
 }
 
 export function TitleBar({
@@ -18,6 +24,7 @@ export function TitleBar({
   connection,
   toolVersion,
   connectionDetail,
+  backendUpdate,
 }: TitleBarProps) {
   let badgeText = '界面预览 · 模拟数据';
   let badgeTone = 'preview';
@@ -52,6 +59,20 @@ export function TitleBar({
       </div>
 
       <div className="tide-top__right" data-tauri-drag-region>
+        {backendUpdate && (
+          <button
+            type="button"
+            className="tide-connection preview-badge preview-badge--update"
+            disabled={backendUpdate.busy}
+            title={`ww-manager 有新版本 ${backendUpdate.latest} 可更新；不会自动升级`}
+            onClick={backendUpdate.onUpdate}
+          >
+            <Download size={12} strokeWidth={2} aria-hidden="true" />
+            <span>
+              {backendUpdate.busy ? '正在更新 ww-manager…' : `更新 ww-manager ${backendUpdate.latest}`}
+            </span>
+          </button>
+        )}
         <span
           className={`tide-connection preview-badge preview-badge--${badgeTone}`}
           data-tauri-drag-region

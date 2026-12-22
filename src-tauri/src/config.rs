@@ -65,6 +65,7 @@ fn find_ww_exe() -> Option<PathBuf> {
     }
     let mut candidates = Vec::new();
     if let Some(home) = home_dir() {
+        candidates.push(crate::backend::managed_ww_exe());
         candidates.push(home.join(".local").join("bin").join("ww.exe"));
         candidates.push(
             home.join(".local")
@@ -153,6 +154,16 @@ pub fn save_cache_preference(mode: &str) -> Result<(), String> {
     if !CACHE_MODES.contains(&mode) {
         return Err(format!("无效的缓存策略：{mode}"));
     }
+    save_launcher_values(&[("CacheMode", mode)])
+}
+
+/// Write one or more `Key=Value` lines into `config.ini`, keeping comments,
+/// ordering, BOM and newline style of the existing file. Existing keys are
+/// matched case-insensitively and rewritten with the canonical key name.
+pub fn save_launcher_values(entries: &[(&str, &str)]) -> Result<(), String> {
+    if entries.is_empty() {
+        return Ok(());
+    }
     let cfg = load();
     let original = fs::read(&cfg.config_file).ok();
     let had_bom = original
@@ -165,20 +176,22 @@ pub fn save_cache_preference(mode: &str) -> Result<(), String> {
         .unwrap_or_default();
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut lines: Vec<String> = text.lines().map(ToString::to_string).collect();
-    let mut found = false;
-    for line in &mut lines {
-        let is_cache = line
-            .split_once('=')
-            .map(|(key, _)| key.trim().eq_ignore_ascii_case("CacheMode"))
-            .unwrap_or(false);
-        if is_cache {
-            *line = format!("CacheMode={mode}");
-            found = true;
-            break;
+    for (key, value) in entries {
+        let mut found = false;
+        for line in &mut lines {
+            let is_key = line
+                .split_once('=')
+                .map(|(name, _)| name.trim().eq_ignore_ascii_case(key))
+                .unwrap_or(false);
+            if is_key {
+                *line = format!("{key}={value}");
+                found = true;
+                break;
+            }
         }
-    }
-    if !found {
-        lines.push(format!("CacheMode={mode}"));
+        if !found {
+            lines.push(format!("{key}={value}"));
+        }
     }
     let mut joined = lines.join(newline);
     joined.push_str(newline);
@@ -198,6 +211,7 @@ pub fn find_ww_python() -> Option<PathBuf> {
         return Some(PathBuf::from(path));
     }
     let mut candidates = Vec::new();
+    candidates.push(crate::backend::managed_python());
     if let Some(dir) = env_nonempty("UV_TOOL_DIR") {
         candidates.push(
             PathBuf::from(dir)

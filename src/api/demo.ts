@@ -1,6 +1,7 @@
 import { CACHE_OPTIONS, SERVERS, serverById } from '../data/mock';
 import type {
   ActionResult,
+  BackendInfo,
   CacheMode,
   CacheModeResult,
   CleanupCategory,
@@ -10,6 +11,7 @@ import type {
   DownloadEventListener,
   DownloadProgress,
   CleanupTarget,
+  GameDirPick,
   IncrementalRequest,
   KillResult,
   LatestVersions,
@@ -333,6 +335,21 @@ export function createDemoApi(): LauncherApi {
       savedAtMs: Date.now(),
     };
   };
+
+  const demoBackendInfo = (): BackendInfo => ({
+    installed: true,
+    managed: false,
+    version: status.toolVersion === '—' ? null : status.toolVersion,
+    latestVersion: status.toolVersion === '—' ? null : status.toolVersion,
+    updateAvailable: false,
+    wwExe: 'C:\\Users\\preview\\AppData\\Roaming\\uv\\tools\\ww-manager\\Scripts\\ww.exe',
+    python: 'C:\\Users\\preview\\AppData\\Roaming\\uv\\tools\\ww-manager\\Scripts\\python.exe',
+    uvReady: true,
+    gameDir: status.gameDir,
+    gameExe: `${status.gameDir}\\Wuthering Waves.exe`,
+    gameDirMissing: null,
+    error: null,
+  });
 
   return {
     mode: 'preview',
@@ -665,6 +682,31 @@ export function createDemoApi(): LauncherApi {
     async forceKill(): Promise<KillResult> {
       await wait(120);
       return { ok: true, killed: 0, remaining: 0, message: '界面预览：没有正在运行的游戏进程。' };
+    },
+    async backendInfo(): Promise<BackendInfo> {
+      await wait(80);
+      return demoBackendInfo();
+    },
+    async backendInstall(): Promise<BackendInfo> {
+      await wait(600);
+      return demoBackendInfo();
+    },
+    async backendUpdate(): Promise<BackendInfo> {
+      await wait(600);
+      return demoBackendInfo();
+    },
+    async pickGameDir(): Promise<GameDirPick | null> {
+      await wait(120);
+      return {
+        path: status.gameDir,
+        gameExe: `${status.gameDir}\\Wuthering Waves.exe`,
+        detected: true,
+      };
+    },
+    async setGameDir(path: string): Promise<BackendInfo> {
+      await wait(200);
+      status = { ...status, gameDir: path };
+      return demoBackendInfo();
     },
   };
 }

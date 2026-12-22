@@ -2,12 +2,14 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
   ActionResult,
+  BackendInfo,
   CacheMode,
   CacheModeResult,
   CleanupDeleteRequest,
   CleanupDeleteResult,
   CleanupSummary,
   DownloadEventListener,
+  GameDirPick,
   DownloadProgress,
   IncrementalRequest,
   KillResult,
@@ -103,6 +105,21 @@ export function createTauriApi(): LauncherApi {
     },
     forceKill() {
       return invoke<KillResult>('force_kill');
+    },
+    backendInfo() {
+      return invoke<BackendInfo>('backend_info');
+    },
+    backendInstall() {
+      return invoke<BackendInfo>('backend_install');
+    },
+    backendUpdate() {
+      return invoke<BackendInfo>('backend_update');
+    },
+    pickGameDir() {
+      return invoke<GameDirPick | null>('pick_game_dir');
+    },
+    setGameDir(path: string) {
+      return invoke<BackendInfo>('set_game_dir', { path });
     },
   };
 }
