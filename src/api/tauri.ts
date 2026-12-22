@@ -1,0 +1,108 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import type {
+  ActionResult,
+  CacheMode,
+  CacheModeResult,
+  CleanupDeleteRequest,
+  CleanupDeleteResult,
+  CleanupSummary,
+  DownloadEventListener,
+  DownloadProgress,
+  IncrementalRequest,
+  KillResult,
+  LatestVersions,
+  LauncherApi,
+  LaunchRequest,
+  OperationResult,
+  PendingDownload,
+  RunEvent,
+  RunEventListener,
+  SettingMutation,
+  SettingsPayload,
+  StatusInfo,
+  UpdateReminder,
+  UpdatePlan,
+} from './types';
+
+/**
+ * Real desktop bridge. Only the narrow commands registered in `lib.rs` are
+ * reachable; no shell or filesystem plugin is installed.
+ */
+export function createTauriApi(): LauncherApi {
+  return {
+    mode: 'native',
+    async listenRunEvents(listener: RunEventListener) {
+      const unlisten = await listen<RunEvent>('launcher://run-event', (event) => {
+        listener(event.payload);
+      });
+      return unlisten;
+    },
+    async listenDownloadEvents(listener: DownloadEventListener) {
+      const unlisten = await listen<DownloadProgress>('launcher://download-event', (event) => {
+        listener(event.payload);
+      });
+      return unlisten;
+    },
+    getStatus() {
+      return invoke<StatusInfo>('get_status');
+    },
+    getLatestVersions() {
+      return invoke<LatestVersions>('get_latest_versions');
+    },
+    async getCacheMode() {
+      return invoke<CacheMode>('get_cache_mode');
+    },
+    setCacheMode(mode: CacheMode) {
+      return invoke<CacheModeResult>('set_cache_mode', { mode });
+    },
+    launch(request: LaunchRequest) {
+      return invoke<OperationResult>('launch', { request });
+    },
+    runSync() {
+      return invoke<OperationResult>('run_sync');
+    },
+    runIncremental(request: IncrementalRequest) {
+      return invoke<OperationResult>('run_incremental', { request });
+    },
+    getPendingDownload() {
+      return invoke<PendingDownload | null>('get_pending_download');
+    },
+    discardPendingDownload() {
+      return invoke<void>('discard_pending_download');
+    },
+    resumeDownload() {
+      return invoke<OperationResult>('resume_download');
+    },
+    pauseDownload() {
+      return invoke<boolean>('pause_download');
+    },
+    getUpdateReminder() {
+      return invoke<UpdateReminder>('get_update_reminder');
+    },
+    getUpdatePlan() {
+      return invoke<UpdatePlan>('get_update_plan');
+    },
+    getSettings() {
+      return invoke<SettingsPayload>('get_settings');
+    },
+    setSetting(key: string, value: string) {
+      return invoke<SettingMutation>('set_setting', { key, value });
+    },
+    unsetSetting(key: string) {
+      return invoke<SettingMutation>('unset_setting', { key });
+    },
+    cleanupSummary() {
+      return invoke<CleanupSummary>('cleanup_summary');
+    },
+    cleanupDelete(request: CleanupDeleteRequest) {
+      return invoke<CleanupDeleteResult>('cleanup_delete', { request });
+    },
+    systemAction(action: 'open-dir' | 'config') {
+      return invoke<ActionResult>('system_action', { action });
+    },
+    forceKill() {
+      return invoke<KillResult>('force_kill');
+    },
+  };
+}

@@ -1,0 +1,241 @@
+use std::collections::HashMap;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const CACHE_MODES: [&str; 3] = ["auto", "full", "patch"];
+pub const SERVER_IDS: [&str; 3] = ["cn", "bilibili", "global"];
+
+/// Launcher-side settings, read from the same `config.ini` as the legacy
+/// PowerShell launcher. `WW_LAUNCHER_*` overrides exist for isolated tests so
+/// destructive paths can be exercised without touching the real game folder.
+#[derive(Clone, Debug)]
+pub struct LauncherConfig {
+    pub config_dir: PathBuf,
+    pub config_file: PathBuf,
+    pub ww_exe: Option<PathBuf>,
+    pub game_dir: Option<PathBuf>,
+    pub game_exe: Option<PathBuf>,
+    pub game_tier: String,
+    pub game_args: String,
+    pub cache_mode: Option<String>,
+}
+
+fn env_nonempty(name: &str) -> Option<String> {
+    env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+fn home_dir() -> Option<PathBuf> {
+    env::var_os("USERPROFILE").filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+pub fn config_dir() -> PathBuf {
+    if let Some(dir) = env_nonempty("WW_LAUNCHER_CONFIG_DIR") {
+        return PathBuf::from(dir);
+    }
+    if let Some(local) = env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        return PathBuf::from(local).join("WwLauncher");
+    }
+    home_dir()
+        .map(|h| h.join("AppData").join("Local").join("WwLauncher"))
+        .unwrap_or_else(|| PathBuf::from("WwLauncher"))
+}
+
+fn read_ini(path: &Path) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let Ok(bytes) = fs::read(path) else {
+        return map;
+    };
+    let text = String::from_utf8_lossy(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes));
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
+            continue;
+        }
+        if let Some((key, value)) = trimmed.split_once('=') {
+            map.insert(key.trim().to_ascii_lowercase(), value.trim().to_string());
+        }
+    }
+    map
+}
+
+fn find_ww_exe() -> Option<PathBuf> {
+    if let Some(path) = env_nonempty("WW_LAUNCHER_WW_EXE") {
+        return Some(PathBuf::from(path));
+    }
+    let mut candidates = Vec::new();
+    if let Some(home) = home_dir() {
+        candidates.push(home.join(".local").join("bin").join("ww.exe"));
+        candidates.push(
+            home.join(".local")
+                .join("share")
+                .join("uv")
+                .join("tools")
+                .join("ww-manager")
+                .join("Scripts")
+                .join("ww.exe"),
+        );
+    }
+    if let Some(local) = env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        candidates.push(PathBuf::from(local).join("Programs").join("ww").join("ww.exe"));
+    }
+    if let Some(app) = env::var_os("APPDATA").filter(|v| !v.is_empty()) {
+        candidates.push(
+            PathBuf::from(app)
+                .join("uv")
+                .join("tools")
+                .join("ww-manager")
+                .join("Scripts")
+                .join("ww.exe"),
+        );
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+pub fn load() -> LauncherConfig {
+    let dir = config_dir();
+    let config_file = dir.join("config.ini");
+    let ini = read_ini(&config_file);
+
+    let ww_exe = env_nonempty("WW_LAUNCHER_WW_EXE")
+        .map(PathBuf::from)
+        .or_else(|| {
+            ini.get("wwexe")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .filter(|p| p.is_file())
+        })
+        .or_else(find_ww_exe);
+
+    let game_dir = env_nonempty("WW_LAUNCHER_GAME_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            ini.get("gamedir")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .filter(|p| p.is_dir())
+        });
+
+    let game_exe = env_nonempty("WW_LAUNCHER_GAME_EXE").map(PathBuf::from).or_else(|| {
+        ini.get("gameexe")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| game_dir.as_ref().map(|d| d.join("Wuthering Waves.exe")))
+    });
+
+    let game_tier = ini
+        .get("gametier")
+        .map(|v| v.to_ascii_lowercase())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "auto".to_string());
+    let game_args = ini.get("gameargs").cloned().unwrap_or_default();
+    let cache_mode = ini
+        .get("cachemode")
+        .map(|v| v.to_ascii_lowercase())
+        .filter(|v| CACHE_MODES.contains(&v.as_str()));
+
+    LauncherConfig {
+        config_dir: dir,
+        config_file,
+        ww_exe,
+        game_dir,
+        game_exe,
+        game_tier,
+        game_args,
+        cache_mode,
+    }
+}
+
+/// Persist only the launcher preference line, preserving the rest of the
+/// user's existing `config.ini` byte-for-byte in meaning (comments, order,
+/// BOM and newline style are kept).
+pub fn save_cache_preference(mode: &str) -> Result<(), String> {
+    if !CACHE_MODES.contains(&mode) {
+        return Err(format!("无效的缓存策略：{mode}"));
+    }
+    let cfg = load();
+    let original = fs::read(&cfg.config_file).ok();
+    let had_bom = original
+        .as_ref()
+        .map(|b| b.starts_with(&[0xEF, 0xBB, 0xBF]))
+        .unwrap_or(true);
+    let text = original
+        .as_ref()
+        .map(|b| String::from_utf8_lossy(b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(b)).into_owned())
+        .unwrap_or_default();
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<String> = text.lines().map(ToString::to_string).collect();
+    let mut found = false;
+    for line in &mut lines {
+        let is_cache = line
+            .split_once('=')
+            .map(|(key, _)| key.trim().eq_ignore_ascii_case("CacheMode"))
+            .unwrap_or(false);
+        if is_cache {
+            *line = format!("CacheMode={mode}");
+            found = true;
+            break;
+        }
+    }
+    if !found {
+        lines.push(format!("CacheMode={mode}"));
+    }
+    let mut joined = lines.join(newline);
+    joined.push_str(newline);
+    let mut bytes = Vec::with_capacity(joined.len() + 3);
+    if had_bom {
+        bytes.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+    }
+    bytes.extend_from_slice(joined.as_bytes());
+    if let Some(parent) = cfg.config_file.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("无法创建配置目录：{e}"))?;
+    }
+    fs::write(&cfg.config_file, bytes).map_err(|e| format!("无法写入启动器配置：{e}"))
+}
+
+pub fn find_ww_python() -> Option<PathBuf> {
+    if let Some(path) = env_nonempty("WW_LAUNCHER_PYTHON") {
+        return Some(PathBuf::from(path));
+    }
+    let mut candidates = Vec::new();
+    if let Some(dir) = env_nonempty("UV_TOOL_DIR") {
+        candidates.push(
+            PathBuf::from(dir)
+                .join("ww-manager")
+                .join("Scripts")
+                .join("python.exe"),
+        );
+    }
+    if let Some(app) = env::var_os("APPDATA").filter(|v| !v.is_empty()) {
+        candidates.push(
+            PathBuf::from(app)
+                .join("uv")
+                .join("tools")
+                .join("ww-manager")
+                .join("Scripts")
+                .join("python.exe"),
+        );
+    }
+    if let Some(local) = env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        candidates.push(
+            PathBuf::from(local)
+                .join("uv")
+                .join("tools")
+                .join("ww-manager")
+                .join("Scripts")
+                .join("python.exe"),
+        );
+    }
+    if let Some(home) = home_dir() {
+        candidates.push(
+            home.join(".local")
+                .join("share")
+                .join("uv")
+                .join("tools")
+                .join("ww-manager")
+                .join("Scripts")
+                .join("python.exe"),
+        );
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}

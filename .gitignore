@@ -1,0 +1,43 @@
+# Dependencies and build output (recreated by package managers)
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/.cargo/
+release/
+
+# Local environment, secrets and tooling
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
+*.pfx
+.tmp/
+.tmp-shots/
+.tmp-*
+playwright-report/
+test-results/
+coverage/
+
+# Optional official wallpaper pack: fetched locally for personal use only.
+# It is NOT part of this repository or its MIT license.
+src/assets/wallpapers/
+src/data/wallpapers.local.ts
+
+# Compiled Python, logs and editor / OS clutter
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local installers and packaged binaries (prefer GitHub Releases)
+release-export/
+*.exe
+*.msi
+*.dmg
+*.AppImage

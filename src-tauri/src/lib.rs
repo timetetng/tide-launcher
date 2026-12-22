@@ -1,0 +1,239 @@
+//! Tauri host for the integrated 鸣潮 launch deck.
+//!
+//! The frontend never receives shell or filesystem access. It can only call
+//! the narrow commands below; every process invocation uses fixed programs
+//! and separate arguments (no shell string is ever built from user input).
+
+mod cleanup;
+mod config;
+mod download;
+mod process;
+mod reminder;
+mod state;
+mod transfer;
+mod update_plan;
+mod versions;
+mod ww;
+
+use tauri::{AppHandle, Manager, State};
+
+use state::AppState;
+
+async fn blocking<T, F>(work: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| format!("后台任务异常：{error}"))
+}
+
+#[tauri::command]
+async fn get_status(state: State<'_, AppState>) -> Result<ww::StatusInfo, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let status = ww::get_status();
+        state.remember_status(&status);
+        status
+    })
+    .await
+}
+
+#[tauri::command]
+async fn get_cache_mode() -> Result<String, String> {
+    blocking(ww::get_cache_mode).await
+}
+
+#[tauri::command]
+async fn set_cache_mode(
+    state: State<'_, AppState>,
+    mode: String,
+) -> Result<ww::CacheModeResult, String> {
+    let state = state.inner().clone();
+    blocking(move || ww::set_cache_mode(&state, &mode)).await?
+}
+
+#[tauri::command]
+async fn launch(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ww::LaunchRequest,
+) -> Result<ww::OperationResult, String> {
+    let state = state.inner().clone();
+    blocking(move || ww::launch(&app, &state, request)).await
+}
+
+#[tauri::command]
+async fn run_sync(app: AppHandle, state: State<'_, AppState>) -> Result<ww::OperationResult, String> {
+    let state = state.inner().clone();
+    blocking(move || ww::run_sync(&app, &state)).await
+}
+
+#[tauri::command]
+async fn run_incremental(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ww::IncrementalRequest,
+) -> Result<ww::OperationResult, String> {
+    let state = state.inner().clone();
+    blocking(move || ww::run_incremental(&app, &state, request)).await
+}
+
+#[tauri::command]
+async fn get_pending_download() -> Result<Option<download::DownloadCheckpoint>, String> {
+    blocking(|| download::pending_download()).await
+}
+
+#[tauri::command]
+async fn discard_pending_download() -> Result<(), String> {
+    blocking(download::discard_pending).await?
+}
+
+#[tauri::command]
+async fn resume_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ww::OperationResult, String> {
+    let state = state.inner().clone();
+    blocking(move || ww::resume_download(&app, &state)).await
+}
+
+#[tauri::command]
+async fn pause_download(state: State<'_, AppState>) -> Result<bool, String> {
+    let state = state.inner().clone();
+    blocking(move || download::pause_active(&state)).await
+}
+
+#[tauri::command]
+async fn get_update_reminder() -> Result<reminder::UpdateReminder, String> {
+    blocking(reminder::latest).await
+}
+
+/// Read-only snapshot of an upstream downloaded incremental plan.
+#[tauri::command]
+async fn get_update_plan() -> Result<update_plan::UpdatePlan, String> {
+    blocking(update_plan::latest).await
+}
+
+#[tauri::command]
+async fn get_settings() -> Result<ww::SettingsPayload, String> {
+    blocking(ww::get_settings).await?
+}
+
+#[tauri::command]
+async fn set_setting(
+    state: State<'_, AppState>,
+    key: String,
+    value: String,
+) -> Result<ww::SettingMutation, String> {
+    let state = state.inner().clone();
+    blocking(move || ww::set_setting(&state, &key, &value)).await?
+}
+
+#[tauri::command]
+async fn unset_setting(
+    state: State<'_, AppState>,
+    key: String,
+) -> Result<ww::SettingMutation, String> {
+    let state = state.inner().clone();
+    blocking(move || ww::unset_setting(&state, &key)).await?
+}
+
+#[tauri::command]
+async fn cleanup_summary() -> Result<cleanup::CleanupSummary, String> {
+    blocking(cleanup::summary).await
+}
+
+#[tauri::command]
+async fn cleanup_delete(
+    state: State<'_, AppState>,
+    request: cleanup::CleanupDeleteRequest,
+) -> Result<cleanup::CleanupDeleteResult, String> {
+    let state = state.inner().clone();
+    blocking(move || cleanup::delete(&state, request)).await
+}
+
+#[tauri::command]
+async fn system_action(action: String) -> Result<ww::ActionResult, String> {
+    blocking(move || ww::system_action(&action)).await
+}
+
+#[tauri::command]
+async fn force_kill() -> Result<process::KillResult, String> {
+    blocking(process::force_kill_game_processes).await
+}
+
+#[tauri::command]
+async fn get_latest_versions() -> Result<versions::LatestVersions, String> {
+    blocking(versions::latest).await
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+
+    // Only a separate `--features e2e-remote-debug` test build can expose
+    // WebView2 to the automated UI test runner on a loopback-only port.
+    // The production build compiled for release does not include this branch.
+    #[cfg(feature = "e2e-remote-debug")]
+    {
+        // Keep automated test instances out of the real app's WebView2 user
+        // data directory, so they can run even while the user has the
+        // installed launcher open.
+        if let Ok(data_dir) = std::env::var("WW_LAUNCHER_E2E_DATA_DIR") {
+            if !data_dir.trim().is_empty() {
+                context.config_mut().app.app_directories_override = Some(
+                    tauri::utils::config::AppDirectoriesOverride::Root(data_dir.into()),
+                );
+            }
+        }
+        if let Ok(port) = std::env::var("WW_LAUNCHER_E2E_DEBUG_PORT") {
+            let port = port.trim();
+            if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) {
+                for window in &mut context.config_mut().app.windows {
+                    window.additional_browser_args = Some(format!(
+                        "--remote-debugging-port={port} --remote-debugging-address=127.0.0.1 --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"
+                    ));
+                }
+            }
+        }
+    }
+
+    tauri::Builder::default()
+        .manage(AppState::new())
+        .on_window_event(|window, event| {
+            if matches!(
+                event,
+                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+            ) {
+                let state = window.app_handle().state::<AppState>().inner().clone();
+                download::interrupt_for_close(&state);
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_status,
+            get_cache_mode,
+            set_cache_mode,
+            launch,
+            run_sync,
+            run_incremental,
+            get_pending_download,
+            discard_pending_download,
+            resume_download,
+            pause_download,
+            get_update_reminder,
+            get_update_plan,
+            get_settings,
+            set_setting,
+            unset_setting,
+            cleanup_summary,
+            cleanup_delete,
+            system_action,
+            force_kill,
+            get_latest_versions,
+        ])
+        .run(context)
+        .expect("error while running 鸣潮启动台");
+}

@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2560 1440" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#02050d"/>
+      <stop offset=".46" stop-color="#07172b"/>
+      <stop offset="1" stop-color="#103b52"/>
+    </linearGradient>
+    <radialGradient id="halo" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#f6e4bb" stop-opacity=".95"/>
+      <stop offset=".22" stop-color="#bfe9ed" stop-opacity=".58"/>
+      <stop offset=".58" stop-color="#69bdd4" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#69bdd4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="moon" cx=".36" cy=".32" r=".78">
+      <stop offset="0" stop-color="#fffaf0"/>
+      <stop offset=".54" stop-color="#e9e2c9"/>
+      <stop offset="1" stop-color="#a9bdbb"/>
+    </radialGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0e364a"/>
+      <stop offset=".57" stop-color="#071a2d"/>
+      <stop offset="1" stop-color="#030914"/>
+    </linearGradient>
+    <linearGradient id="crest" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#80d8e8" stop-opacity=".10"/>
+      <stop offset=".52" stop-color="#b0eef5" stop-opacity=".72"/>
+      <stop offset="1" stop-color="#e4d5a7" stop-opacity=".22"/>
+    </linearGradient>
+    <linearGradient id="glint" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#f7dfb3" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#fff0d2" stop-opacity=".72"/>
+      <stop offset="1" stop-color="#f7dfb3" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="shaft" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a4e8ed" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#a4e8ed" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="soft" x="-.5" y="-.5" width="2" height="2"><feGaussianBlur stdDeviation="16"/></filter>
+  </defs>
+  <rect width="2560" height="1440" fill="url(#sky)"/>
+  <!-- Distant stars, lightly clustered toward the upper sky. -->
+  <g fill="#d9eef6">
+    <circle cx="180" cy="170" r="3" opacity=".7"/><circle cx="312" cy="318" r="2" opacity=".52"/>
+    <circle cx="481" cy="144" r="4" opacity=".66"/><circle cx="632" cy="264" r="2" opacity=".8"/>
+    <circle cx="744" cy="122" r="2" opacity=".45"/><circle cx="904" cy="354" r="3" opacity=".6"/>
+    <circle cx="1014" cy="190" r="2" opacity=".6"/><circle cx="1168" cy="298" r="3" opacity=".58"/>
+    <circle cx="1280" cy="130" r="2" opacity=".52"/><circle cx="1432" cy="236" r="4" opacity=".3"/>
+    <circle cx="205" cy="531" r="2" opacity=".5"/><circle cx="388" cy="468" r="3" opacity=".36"/>
+    <circle cx="565" cy="612" r="2" opacity=".6"/><circle cx="712" cy="476" r="3" opacity=".44"/>
+    <circle cx="1086" cy="520" r="2" opacity=".48"/><circle cx="1332" cy="407" r="2" opacity=".54"/>
+    <circle cx="2228" cy="156" r="3" opacity=".62"/><circle cx="2374" cy="293" r="2" opacity=".5"/>
+    <circle cx="2128" cy="372" r="2" opacity=".46"/><circle cx="2435" cy="516" r="3" opacity=".35"/>
+  </g>
+  <g stroke="#e5f5f5" stroke-width="2" stroke-linecap="round" opacity=".72">
+    <path d="M481 120v48M457 144h48"/><path d="M1332 395v24M1320 407h24"/>
+    <path d="M2128 360v24M2116 372h24"/><path d="M1168 286v24M1156 298h24"/>
+  </g>
+  <!-- A sea-glass moon and its orbital tide lines. -->
+  <circle cx="1760" cy="474" r="610" fill="url(#halo)" opacity=".88"/>
+  <g fill="none" stroke-linecap="round">
+    <circle cx="1760" cy="474" r="348" stroke="#9bd7e4" stroke-opacity=".2" stroke-width="2"/>
+    <circle cx="1760" cy="474" r="422" stroke="#e7cb97" stroke-opacity=".2" stroke-width="2" stroke-dasharray="2 15"/>
+    <ellipse cx="1760" cy="474" rx="676" ry="226" transform="rotate(-23 1760 474)" stroke="#91dce9" stroke-opacity=".25" stroke-width="2.5"/>
+    <ellipse cx="1760" cy="474" rx="558" ry="172" transform="rotate(27 1760 474)" stroke="#e7cb97" stroke-opacity=".2" stroke-width="2"/>
+  </g>
+  <circle cx="1760" cy="474" r="214" fill="url(#moon)"/>
+  <circle cx="1760" cy="474" r="232" fill="none" stroke="#fff2cf" stroke-opacity=".32" stroke-width="4"/>
+  <g fill="none" stroke="#869fa7" stroke-opacity=".25" stroke-linecap="round">
+    <path d="M1640 408c68-22 148-12 207 26" stroke-width="3"/>
+    <path d="M1632 480c74 34 170 31 248-3" stroke-width="3"/>
+    <path d="M1680 566c45 20 112 24 164 4" stroke-width="3"/>
+    <path d="M1842 320c38 38 55 73 55 122 0 58-31 106-70 143" stroke-width="3"/>
+  </g>
+  <!-- Diffuse light falling toward the water. -->
+  <path d="M1728 328L1040 1040H1450L1775 328Z" fill="url(#shaft)"/>
+  <path d="M1788 322L1720 1040H2240L1830 322Z" fill="url(#shaft)" opacity=".8"/>
+  <path d="M1760 268L960 1110H2150Z" fill="#8ad9e8" opacity=".035" filter="url(#soft)"/>
+  <!-- The returning tide, in layered slow curves. -->
+  <path d="M0 840C330 761 600 855 946 885c397 35 668-49 1009-27 234 15 419 62 605 30v552H0Z" fill="url(#sea)"/>
+  <path d="M0 840C330 761 600 855 946 885c397 35 668-49 1009-27 234 15 419 62 605 30" fill="none" stroke="url(#crest)" stroke-width="4"/>
+  <path d="M0 990c316-82 623-12 910 24 383 47 720-60 1054-44 208 11 409 62 596 19v451H0Z" fill="#061625" opacity=".83"/>
+  <path d="M0 990c316-82 623-12 910 24 383 47 720-60 1054-44 208 11 409 62 596 19" fill="none" stroke="url(#crest)" stroke-width="2.5" opacity=".72"/>
+  <path d="M0 1122c296-38 588-73 879-28 312 48 520 54 808 17 370-48 585 25 873 30v299H0Z" fill="#040e1b"/>
+  <path d="M0 1122c296-38 588-73 879-28 312 48 520 54 808 17 370-48 585 25 873 30" fill="none" stroke="url(#crest)" stroke-width="2" opacity=".54"/>
+  <path d="M0 1294c477-72 904-30 1347 14 482 48 783 9 1213-26v158H0Z" fill="#020810"/>
+  <!-- A path of broken gold across the water. -->
+  <g fill="url(#glint)">
+    <rect x="1544" y="876" width="442" height="4" rx="2" opacity=".66"/>
+    <rect x="1598" y="924" width="336" height="4" rx="2" opacity=".54"/>
+    <rect x="1620" y="980" width="282" height="3" rx="1.5" opacity=".48"/>
+    <rect x="1672" y="1045" width="194" height="3" rx="1.5" opacity=".46"/>
+    <rect x="1690" y="1100" width="138" height="3" rx="1.5" opacity=".38"/>
+    <rect x="1708" y="1152" width="108" height="2" rx="1" opacity=".3"/>
+  </g>
+  <!-- Smallislets of foam keep the lower corners alive without competing with controls. -->
+  <g fill="none" stroke="#bfeaf0" stroke-linecap="round" opacity=".26">
+    <path d="M225 1112c68-21 138-12 177 9" stroke-width="3"/>
+    <path d="M120 1220c123-28 215-12 286 12" stroke-width="2"/>
+    <path d="M1090 1214c66 12 112 4 162-9" stroke-width="3"/>
+    <path d="M2158 1118c76 21 158 18 222-4" stroke-width="3"/>
+    <path d="M2040 1252c88 17 179 12 244-3" stroke-width="2"/>
+  </g>
+</svg>

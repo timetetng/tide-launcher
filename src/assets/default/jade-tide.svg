@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2560 1440" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#020b0c"/>
+      <stop offset=".52" stop-color="#072522"/>
+      <stop offset="1" stop-color="#104b43"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7de3cb" stop-opacity="0"/>
+      <stop offset=".3" stop-color="#7de3cb" stop-opacity=".52"/>
+      <stop offset=".68" stop-color="#b9f4df" stop-opacity=".78"/>
+      <stop offset="1" stop-color="#e9d6a2" stop-opacity=".15"/>
+    </linearGradient>
+    <linearGradient id="ribbon2" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#e7cb97" stop-opacity=".04"/>
+      <stop offset=".52" stop-color="#e7cb97" stop-opacity=".38"/>
+      <stop offset="1" stop-color="#a3f0dc" stop-opacity=".06"/>
+    </linearGradient>
+    <radialGradient id="sun" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#f9ffe9" stop-opacity=".97"/>
+      <stop offset=".26" stop-color="#b5f4da" stop-opacity=".64"/>
+      <stop offset=".65" stop-color="#56c7ae" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#56c7ae" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="shallow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#18584f"/>
+      <stop offset=".55" stop-color="#0a2c29"/>
+      <stop offset="1" stop-color="#041110"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#82e0c0" stop-opacity=".05"/>
+      <stop offset=".4" stop-color="#ccf8e8" stop-opacity=".78"/>
+      <stop offset="1" stop-color="#f0d7a6" stop-opacity=".14"/>
+    </linearGradient>
+    <filter id="blur" x="-.3" y="-.3" width="1.6" height="1.6"><feGaussianBlur stdDeviation="20"/></filter>
+    <filter id="soft" x="-.3" y="-.3" width="1.6" height="1.6"><feGaussianBlur stdDeviation="4"/></filter>
+  </defs>
+  <rect width="2560" height="1440" fill="url(#bg)"/>
+  <!-- Drifting particles suspended in the air. -->
+  <g fill="#d5fff2">
+    <circle cx="164" cy="310" r="5" opacity=".4"/><circle cx="368" cy="188" r="3" opacity=".58"/>
+    <circle cx="562" cy="372" r="4" opacity=".28"/><circle cx="804" cy="228" r="3" opacity=".42"/>
+    <circle cx="1044" cy="148" r="5" opacity=".24"/><circle cx="1250" cy="356" r="3" opacity=".5"/>
+    <circle cx="1455" cy="178" r="4" opacity=".35"/><circle cx="2276" cy="222" r="4" opacity=".45"/>
+    <circle cx="2400" cy="486" r="3" opacity=".38"/><circle cx="2080" cy="396" r="3" opacity=".5"/>
+    <circle cx="1530" cy="548" r="4" opacity=".22"/><circle cx="267" cy="602" r="3" opacity=".36"/>
+  </g>
+  <!-- Silk-like aurora bands, an invented jade tide seen from the shore. -->
+  <path d="M-120 666C312 308 684 286 1110 464c432 180 789 144 1204-132 136-90 255-92 366-34" fill="none" stroke="#6fe2c7" stroke-opacity=".12" stroke-width="150" filter="url(#blur)"/>
+  <path d="M-80 644C368 300 733 314 1136 486c425 180 798 134 1237-158" fill="none" stroke="url(#ribbon)" stroke-width="64" stroke-linecap="round" filter="url(#soft)"/>
+  <path d="M-160 832C268 594 595 550 1004 640c468 103 807 70 1272-232 106-69 230-115 408-114" fill="none" stroke="url(#ribbon2)" stroke-width="82" stroke-linecap="round" filter="url(#soft)"/>
+  <path d="M-90 736C300 456 642 438 1056 556c432 124 754 77 1140-119" fill="none" stroke="#bcf6e5" stroke-opacity=".4" stroke-width="3"/>
+  <path d="M-130 892C278 651 610 608 1028 712c443 110 772 61 1213-190" fill="none" stroke="#e8d2a0" stroke-opacity=".3" stroke-width="2.5"/>
+  <path d="M170 1012C456 792 776 676 1110 702c473 37 748 114 1208-205" fill="none" stroke="#9defd9" stroke-opacity=".22" stroke-width="6" filter="url(#soft)"/>
+  <!-- Sea-glass sun caught above the horizon. -->
+  <circle cx="1810" cy="522" r="398" fill="url(#sun)"/>
+  <circle cx="1810" cy="522" r="140" fill="#c1f7df" fill-opacity=".36" stroke="#e2fff3" stroke-opacity=".64" stroke-width="3"/>
+  <circle cx="1810" cy="522" r="178" fill="none" stroke="#d9f8e9" stroke-opacity=".23" stroke-width="2"/>
+  <circle cx="1810" cy="522" r="236" fill="none" stroke="#e7cb97" stroke-opacity=".23" stroke-width="2" stroke-dasharray="6 20"/>
+  <!-- The jade sea and its long polished crests. -->
+  <path d="M0 880c407-57 701 69 1124 7 416-60 732-67 1042-7 169 33 299 22 394-3v563H0Z" fill="url(#shallow)"/>
+  <path d="M0 880c407-57 701 69 1124 7 416-60 732-67 1042-7 169 33 299 22 394-3" fill="none" stroke="url(#edge)" stroke-width="4"/>
+  <path d="M0 1014c297-114 624-84 935 12 354 110 601-8 979-58 269-35 476 52 646 53v419H0Z" fill="#082421" opacity=".9"/>
+  <path d="M0 1014c297-114 624-84 935 12 354 110 601-8 979-58 269-35 476 52 646 53" fill="none" stroke="url(#edge)" stroke-width="3" opacity=".8"/>
+  <path d="M0 1160c399-91 774-18 1110 24 351 44 594-37 865-56 277-19 447 52 585 83v229H0Z" fill="#051715"/>
+  <path d="M0 1160c399-91 774-18 1110 24 351 44 594-37 865-56 277-19 447 52 585 83" fill="none" stroke="#c2f5e6" stroke-opacity=".41" stroke-width="2.5"/>
+  <path d="M0 1300c461-76 859-12 1249 36 420 52 848-21 1311-40v144H0Z" fill="#030e0e"/>
+  <!-- A few slow, gliding water lights. -->
+  <g fill="none" stroke="#b8f5e2" stroke-linecap="round">
+    <path d="M1468 930c102-19 216-21 342-5" stroke-width="4" opacity=".3"/>
+    <path d="M1542 978c89-11 176-14 260-3" stroke-width="3" opacity=".34"/>
+    <path d="M1650 1034c59-6 118-7 172 0" stroke-width="3" opacity=".35"/>
+    <path d="M1696 1095c36-3 77-2 108 2" stroke-width="2" opacity=".32"/>
+    <path d="M240 1152c102-20 173-15 240 2" stroke-width="3" opacity=".22"/>
+    <path d="M318 1214c76-10 142-7 179 2" stroke-width="2" opacity=".25"/>
+    <path d="M2170 1026c81-18 170-13 236 3" stroke-width="3" opacity=".28"/>
+    <path d="M2232 1090c63-7 125-3 165 5" stroke-width="2" opacity=".26"/>
+  </g>
+  <g fill="#e9d5a3" opacity=".6">
+    <circle cx="1800" cy="877" r="4"/><circle cx="1991" cy="901" r="3"/><circle cx="1746" cy="924" r="3"/>
+    <circle cx="2190" cy="878" r="2"/><circle cx="2324" cy="770" r="3"/><circle cx="883" cy="692" r="3"/>
+    <circle cx="1150" cy="750" r="2"/><circle cx="438" cy="788" r="2"/>
+  </g>
+</svg>

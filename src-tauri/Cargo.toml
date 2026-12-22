@@ -1,0 +1,27 @@
+[package]
+name = "ww-launcher-tauri"
+version = "0.7.0"
+description = "Tide Launcher — an unofficial community desktop launcher for Wuthering Waves"
+authors = ["Tide Launcher contributors"]
+license = "MIT"
+edition = "2021"
+
+[lib]
+name = "ww_launcher_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+# Test-only build switch: lets the automated E2E runner attach Playwright to
+# WebView2 over a loopback debugging port. Never enabled in shipped binaries.
+e2e-remote-debug = []
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

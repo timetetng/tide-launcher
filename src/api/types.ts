@@ -1,0 +1,267 @@
+export type ServerId = 'cn' | 'bilibili' | 'global';
+export type CacheMode = 'auto' | 'full' | 'patch';
+export type ToolId = 'cleanup' | 'settings' | 'incremental' | 'verify';
+export type LaunchStage = 'checking' | 'switching' | 'launching' | 'done';
+export type IncrementalMode = 'download' | 'apply';
+export type ToolJobKind = 'verify' | IncrementalMode;
+
+export interface StatusInfo {
+  ok: boolean;
+  server: ServerId | '';
+  version: string;
+  tier: string;
+  tierLabel: string;
+  tierUnfinished: boolean;
+  toolVersion: string;
+  latestVersion: string | null;
+  gameDir: string;
+  error: string | null;
+}
+
+export interface VersionCheckEntry {
+  ok: boolean;
+  version: string;
+  error: string | null;
+}
+
+/** Read-only official channel metadata, checked when the launcher opens. */
+export interface LatestVersions extends Record<ServerId, VersionCheckEntry> {
+  ok: boolean;
+  error: string | null;
+}
+
+export interface RunEvent {
+  action: string;
+  kind: 'log' | 'stage';
+  text: string | null;
+  tone: string | null;
+  stage: LaunchStage | null;
+  progress: number | null;
+}
+
+export interface OperationResult {
+  ok: boolean;
+  action: string;
+  message: string;
+  exitCode: number | null;
+  status: StatusInfo | null;
+  alert?: LaunchAlert | null;
+  /** True when entering the game froze a resumable update download and kept its progress. */
+  paused?: boolean | null;
+}
+
+export interface LaunchAlert {
+  title: string;
+  message: string;
+  tool: string | null;
+  canDirectLaunch: boolean;
+}
+
+export interface LaunchRequest {
+  target: ServerId;
+  onlySwitch: boolean;
+  forceVerify: boolean;
+  cacheMode: CacheMode;
+  forceDirect?: boolean;
+}
+
+export interface IncrementalRequest {
+  mode: IncrementalMode;
+  confirmed: boolean;
+}
+
+export interface CacheModeResult {
+  mode: CacheMode;
+  upstreamSynced: boolean;
+  warning: string | null;
+}
+
+export type SettingValue = string | number | boolean | null;
+
+export interface SettingItem {
+  key: string;
+  value: SettingValue;
+  source: string;
+  description: string;
+}
+
+export interface SettingsPayload {
+  configFile: string;
+  items: SettingItem[];
+}
+
+export interface SettingMutation {
+  settings: SettingsPayload;
+  notice: string;
+  cacheMode: CacheMode | null;
+}
+
+export interface CleanupUsage {
+  files: number;
+  logical: number;
+  exclusive: number;
+  shared: number;
+}
+
+export interface CleanupTarget {
+  key: string;
+  label: string;
+  cleanup: string;
+  active: boolean;
+  tier: string;
+  server: string;
+  empty: boolean;
+  usage: CleanupUsage;
+  pathCount: number;
+  defaultTier: boolean;
+}
+
+export interface CleanupCategory {
+  key: string;
+  label: string;
+  description: string;
+  targets: CleanupTarget[];
+}
+
+export interface CleanupSummary {
+  ok: boolean;
+  error: string | null;
+  action: string;
+  gameDir: string;
+  activeServer: string;
+  activeTier: string;
+  tiers: string[];
+  categories: CleanupCategory[];
+  gameRunning: boolean;
+  gameProcesses: string[];
+}
+
+export interface CleanupDeleteRequest {
+  category: string;
+  key: string;
+  confirmed: boolean;
+  confirmServer: string | null;
+}
+
+export interface CleanupDeleteResult {
+  ok: boolean;
+  error: string | null;
+  action: string;
+  key: string;
+  label: string;
+  cleanup: string;
+  tier: string;
+  server: string;
+  usageBefore: CleanupUsage;
+  freed: CleanupUsage;
+  freeDelta: number | null;
+}
+
+export interface ActionResult {
+  ok: boolean;
+  message: string;
+}
+
+export interface KillResult {
+  ok: boolean;
+  killed: number;
+  remaining: number;
+  message: string;
+}
+
+export type RunEventListener = (event: RunEvent) => void;
+
+export interface DownloadProgress {
+  action: string;
+  label: string;
+  completedBytes: number;
+  totalBytes: number;
+  speedBps: number;
+  percent: number;
+  etaSeconds: number | null;
+  file: string | null;
+  downloading: boolean;
+  indeterminate: boolean;
+  updatedAtMs: number;
+}
+
+export interface PendingDownload {
+  schema: number;
+  action: string;
+  label: string;
+  target: string | null;
+  cacheMode: CacheMode | null;
+  forceVerify: boolean;
+  paused: boolean;
+  progress: DownloadProgress;
+  savedAtMs: number;
+}
+
+/** Detection result produced by upstream ww-manager's own reminder helpers. */
+export interface UpdateReminder {
+  available: boolean;
+  isPredownload: boolean;
+  targetVersion: string;
+  title: string;
+  body: string;
+  scheduleLines: string[];
+  signature: string;
+  checkedAt: number | null;
+  server: string;
+  tier: string;
+  commonVersion: string;
+  tierVersion?: string;
+  suppressedReason: string | null;
+}
+
+export interface UpdatePlanPack {
+  name: string;
+  fromVersion: string;
+  toVersion: string;
+}
+
+/** Read-only snapshot of ww-manager's downloaded incremental plan. */
+export interface UpdatePlan {
+  available: boolean;
+  ready: boolean;
+  predownload: boolean;
+  server: string;
+  tier: string;
+  targetVersion: string;
+  fromVersion: string;
+  toVersion: string;
+  packs: UpdatePlanPack[];
+  error: string | null;
+}
+
+export type DownloadEventListener = (progress: DownloadProgress) => void;
+
+export interface LauncherApi {
+  /** `native` talks to the Rust host through Tauri IPC; `preview` is browser-only demo data. */
+  readonly mode: 'native' | 'preview';
+  listenRunEvents(listener: RunEventListener): Promise<() => void>;
+  listenDownloadEvents(listener: DownloadEventListener): Promise<() => void>;
+  getStatus(): Promise<StatusInfo>;
+  getLatestVersions(): Promise<LatestVersions>;
+  getCacheMode(): Promise<CacheMode>;
+  setCacheMode(mode: CacheMode): Promise<CacheModeResult>;
+  launch(request: LaunchRequest): Promise<OperationResult>;
+  runSync(): Promise<OperationResult>;
+  runIncremental(request: IncrementalRequest): Promise<OperationResult>;
+  getPendingDownload(): Promise<PendingDownload | null>;
+  discardPendingDownload(): Promise<void>;
+  resumeDownload(): Promise<OperationResult>;
+  /** Freeze a running resumable incremental download; resolves true when one was active. */
+  pauseDownload(): Promise<boolean>;
+  /** Read-only upstream-backed update check; failures resolve to available:false. */
+  getUpdateReminder(): Promise<UpdateReminder>;
+  /** Read-only snapshot of an already-downloaded plan; never writes caches. */
+  getUpdatePlan(): Promise<UpdatePlan>;
+  getSettings(): Promise<SettingsPayload>;
+  setSetting(key: string, value: string): Promise<SettingMutation>;
+  unsetSetting(key: string): Promise<SettingMutation>;
+  cleanupSummary(): Promise<CleanupSummary>;
+  cleanupDelete(request: CleanupDeleteRequest): Promise<CleanupDeleteResult>;
+  systemAction(action: 'open-dir' | 'config'): Promise<ActionResult>;
+  forceKill(): Promise<KillResult>;
+}

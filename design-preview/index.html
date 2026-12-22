@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>潮汐驾驶台 · 壁纸轮播预览（演示数据）</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%23071820'/%3E%3Cpath d='M18 3c1.2 9 4.8 12.8 14 15-9.2 2.2-12.8 6-14 15-1.2-9-4.8-12.8-14-15 9.2-2.2 12.8-6 14-15Z' fill='%2391ddd6'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="../src/styles/tide.css" />
+    <link rel="stylesheet" href="./preview.css" />
+  </head>
+  <body>
+    <svg class="icon-sprite" aria-hidden="true">
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9" /></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.9-4M4 4v4h4M4 13a8 8 0 0 0 14.9 4M20 20v-4h-4" /></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" /></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.2 8.2 8 9 4.8-.8 8-4 8-9V6l-8-3ZM12 8v4M12 16h.01" /></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 7" /></symbol>
+      <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5 5L3 18l3 3 6.7-6.7a4 4 0 0 0 5-5l-2.6 2.6-2.4-.6-.6-2.4 2.6-2.6Z" /></symbol>
+      <symbol id="i-file-check" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6ZM9 15l2 2 4-4M14 3v6h6" /></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 13l9 5 9-5M3 18l9 5 9-5" /></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M10 16v4" /></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" /></symbol>
+      <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2" /></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m5 8 4 4-4 4M11 17h8" /></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" /></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" /></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7V5Z" /></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m3 16 5-5 4 4 3-3 6 6" /><circle cx="8" cy="9" r="1.4" /></symbol>
+    </svg>
+
+    <div class="prototype-shell">
+      <header class="prototype-bar">
+        <div class="prototype-bar__title">
+          <span class="prototype-mark" aria-hidden="true">提案</span>
+          <div>
+            <strong>潮汐驾驶台</strong>
+            <span>启动台外观预览 · 仅使用演示数据，不调用 ww-manager 或启动游戏</span>
+          </div>
+        </div>
+        <nav class="prototype-state-nav" aria-label="切换预览状态">
+          <button type="button" data-state="idle" class="is-active">空闲</button>
+          <button type="button" data-state="preload">预下载提醒</button>
+          <button type="button" data-state="smallupdate">小更新提醒</button>
+          <button type="button" data-state="updating">更新中</button>
+          <button type="button" data-state="paused">更新暂停</button>
+          <button type="button" data-state="blocked">工具受阻</button>
+          <button type="button" data-state="log">运行日志</button>
+          <button type="button" data-state="menu">工具菜单</button>
+        </nav>
+      </header>
+
+      <main class="launcher-stage" id="stage" aria-label="鸣潮启动台改版设计预览">
+        <img class="stage-art stage-art--previous" id="wallpaperPrevious" alt="" aria-hidden="true" hidden />
+        <img class="stage-art stage-art--current" id="wallpaperCurrent" alt="" aria-hidden="true" />
+        <div class="stage-veil" aria-hidden="true"></div>
+
+        <header class="stage-top">
+          <div class="stage-brand">
+            <span class="stage-brand__mark" aria-hidden="true">
+              <svg viewBox="0 0 36 36" fill="none">
+                <path d="M18 2c1.2 9.8 5.2 14 15 16-9.8 2-13.8 6.2-15 16-1.2-9.8-5.2-14-15-16 9.8-2 13.8-6.2 15-16Z" stroke="currentColor" stroke-width="1.5" />
+                <circle cx="18" cy="18" r="3.2" fill="currentColor" />
+              </svg>
+            </span>
+            <span class="stage-brand__name">鸣潮</span>
+            <span class="stage-brand__rule" aria-hidden="true"></span>
+            <span class="stage-brand__sub">启动台</span>
+          </div>
+
+          <div class="stage-top__right">
+            <span class="connection-chip" title="预览仅展示连接状态样式">
+              <i aria-hidden="true"></i>
+              ww-manager 2.5.4
+            </span>
+            <div class="window-actions" aria-label="窗口控制（预览不执行）">
+              <button type="button" class="window-action" data-window="minimize" aria-label="最小化窗口">
+                <svg><use href="#i-minus" /></svg>
+              </button>
+              <button type="button" class="window-action" data-window="close" aria-label="关闭窗口">
+                <svg><use href="#i-x" /></svg>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <div class="tide-wallpaper-bar" id="wallpaperBar" role="group" aria-label="壁纸轮播">
+          <button type="button" class="tide-wallpaper-button" data-wallpaper-action="previous" aria-label="上一张壁纸" title="上一张壁纸">
+            <svg><use href="#i-left" /></svg>
+          </button>
+          <span class="tide-wallpaper-bar__art" aria-hidden="true"><svg><use href="#i-image" /></svg></span>
+          <span class="tide-wallpaper-bar__copy">
+            <span class="tide-wallpaper-bar__name" id="wallpaperName">壁纸</span>
+            <span class="tide-wallpaper-bar__tab" id="wallpaperTab"></span>
+          </span>
+          <span class="tide-wallpaper-bar__count" id="wallpaperCount">01 / 03</span>
+          <button type="button" class="tide-wallpaper-button" data-wallpaper-action="toggle" id="wallpaperToggle" aria-label="暂停壁纸轮播" aria-pressed="false" title="暂停壁纸轮播">
+            <svg><use id="wallpaperToggleIcon" href="#i-pause" /></svg>
+          </button>
+          <button type="button" class="tide-wallpaper-button" data-wallpaper-action="next" aria-label="下一张壁纸" title="下一张壁纸">
+            <svg><use href="#i-right" /></svg>
+          </button>
+        </div>
+
+        <div class="toast-host" id="toastHost" role="status" aria-live="polite" aria-atomic="true"></div>
+
+        <section class="stage-rail" aria-label="当前航行信息">
+          <section class="rail-panel status-panel" id="statusPanel" aria-labelledby="status-title">
+            <div class="panel-heading">
+              <span class="panel-heading__title" id="status-title">当前在航</span>
+              <button type="button" class="refresh-button" id="refreshButton" aria-label="刷新当前状态">
+                <svg><use href="#i-refresh" /></svg>
+                <span>刷新</span>
+              </button>
+            </div>
+            <div class="status-main">
+              <strong class="status-version" id="statusVersion">3.8.0</strong>
+              <span class="status-tier" id="statusTier">SD · 流畅</span>
+            </div>
+            <div class="status-meta">
+              <span id="statusServer">官服</span>
+              <span>画质档位就绪</span>
+              <span class="status-latest" id="statusLatest">已是最新</span>
+            </div>
+            <p class="panel-note" id="statusNote">一切就绪。选择服务器后，直接进入游戏。</p>
+          </section>
+
+          <section class="rail-panel update-prompt" id="updatePromptPanel" aria-labelledby="update-prompt-title" hidden>
+            <div class="panel-heading">
+              <span class="panel-heading__title">
+                <svg class="panel-heading__icon"><use href="#i-download" /></svg>
+                <span id="updatePromptKind">大版本预下载</span>
+              </span>
+              <span class="update-version" id="updatePromptVersion">3.9.0</span>
+            </div>
+            <h2 class="update-prompt__title" id="update-prompt-title">[鸣潮] 3.9.0 可下载增量包！</h2>
+            <p class="update-prompt__copy" id="updatePromptCopy">
+              3.9.0 增量包已可预下载（演示 2.72 GB）。当前 3.8.0 仍可照常游玩；进入游戏时会自动暂停并保留进度。
+            </p>
+            <ul class="update-schedule" id="updateSchedule" aria-label="下一版本日程">
+              <li>下一版本：3.9</li>
+              <li>预下载：2026-12-24 11:00（UTC+8）</li>
+              <li>维护时间：2026-12-25 06:00~11:00（UTC+8）</li>
+            </ul>
+            <div class="update-prompt__actions">
+              <button type="button" class="button button--solid" id="updatePromptStart">后台预下载</button>
+              <button type="button" class="button button--line" id="updatePromptLater">稍后提醒</button>
+            </div>
+            <p class="panel-note" id="updatePromptNote">预下载只写入更新缓存，不会改动正在游玩的 3.8.0；点「稍后提醒」会收起，可从启动按钮上方恢复。</p>
+          </section>
+
+          <section class="rail-panel download-panel" id="downloadPanel" aria-labelledby="download-title" hidden>
+            <div class="panel-heading">
+              <span class="panel-heading__title" id="download-title">
+                <svg class="panel-heading__icon"><use href="#i-download" /></svg>
+                <span id="downloadTitleText">大版本预下载</span>
+              </span>
+              <span class="panel-percent" id="downloadPercent">18.4%</span>
+            </div>
+            <p class="update-running-title" id="updateRunningTitle">正在预下载 3.9.0</p>
+            <div
+              class="tide-meter"
+              id="downloadMeter"
+              role="progressbar"
+              aria-label="更新下载进度"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="18.4"
+            >
+              <span class="tide-meter__fill" id="downloadFill" style="width: 18.4%"></span>
+            </div>
+            <div class="download-stats">
+              <strong id="downloadSpeed">18.4 MB/s</strong>
+              <span id="downloadAmount">500 MB / 2.72 GB</span>
+              <span id="downloadEta">约 2 分 03 秒</span>
+            </div>
+            <p class="download-file" id="downloadFile">Client/Content/Paks/pakchunk9-WindowsNoEditor.pak</p>
+            <p class="panel-note" id="downloadNote">进入游戏时会自动暂停并保留当前进度；关闭窗口也会保存进度，下次打开由你决定是否继续。</p>
+          </section>
+
+          <section class="rail-panel resume-panel paused-panel" id="pausedPanel" aria-labelledby="paused-title" hidden>
+            <div class="panel-heading">
+              <span class="panel-heading__title" id="paused-title">
+                <svg class="panel-heading__icon"><use href="#i-history" /></svg>
+                更新已暂停
+              </span>
+              <span class="panel-percent" id="pausedPercent">37.5%</span>
+            </div>
+            <p class="paused-title" id="pausedUpdateTitle">3.9.0 预下载已暂停</p>
+            <p class="resume-copy" id="pausedCopy">进度已保存。可以继续更新，也可以先进入游戏；进入游戏不会清除已下载内容。</p>
+            <div class="progress-track" aria-hidden="true"><span id="pausedFill" style="width: 37.5%"></span></div>
+            <div class="resume-actions">
+              <button type="button" class="button button--solid" id="pausedResume">继续更新</button>
+              <button type="button" class="button button--line" id="pausedLater">稍后继续</button>
+            </div>
+            <p class="panel-note" id="pausedNote">稍后继续或关闭窗口都不会丢失进度；下次打开时仍会提示你。</p>
+          </section>
+
+          <section class="rail-panel ready-panel" id="readyPanel" aria-labelledby="ready-title" hidden>
+            <div class="panel-heading">
+              <span class="panel-heading__title">
+                <svg class="panel-heading__icon"><use href="#i-check" /></svg>
+                更新已就绪
+              </span>
+              <span class="update-version" id="readyVersion">3.9.0</span>
+            </div>
+            <h2 class="update-prompt__title" id="ready-title">3.9.0 预下载已完成</h2>
+            <p class="resume-copy" id="readyCopy">更新内容已下载到本机。版本正式开放后、关闭游戏时即可安装，当前 3.8.0 仍可正常游玩。</p>
+            <div class="resume-actions">
+              <button type="button" class="button button--solid" id="readyInstall">安装更新</button>
+              <button type="button" class="button button--line" id="readyLater">稍后安装</button>
+            </div>
+            <p class="panel-note" id="readyNote">安装前会先确认游戏已关闭；不会在你进入游戏时强制安装。</p>
+          </section>
+
+          <section class="rail-panel run-log" id="runLog" aria-labelledby="run-log-title" hidden>
+            <div class="panel-heading">
+              <span class="panel-heading__title" id="run-log-title">
+                <svg class="panel-heading__icon"><use href="#i-terminal" /></svg>
+                运行记录
+                <i class="log-state" id="logState">进行中</i>
+              </span>
+              <button type="button" class="plain-button" id="logCollapse">收起</button>
+            </div>
+            <ol class="log-lines" id="logLines"></ol>
+          </section>
+        </section>
+
+        <section class="helm" aria-label="启动台控制">
+          <button type="button" class="update-chip" id="updateChip" hidden>
+            <svg aria-hidden="true"><use href="#i-download" /></svg>
+            <span id="updateChipText">预下载 3.9.0 · 6.8 GB</span>
+            <svg class="update-chip__arrow" aria-hidden="true"><use href="#i-arrow" /></svg>
+          </button>
+          <div class="route-block">
+            <span class="field-label" id="routeLabel">选择服务器</span>
+            <div class="routes" role="group" aria-labelledby="routeLabel">
+              <button type="button" class="route is-current" data-server="cn" aria-pressed="true">
+                <span class="route__name">官服</span>
+                <span class="route__latest">最新 3.8.0</span>
+              </button>
+              <button type="button" class="route" data-server="bilibili" aria-pressed="false">
+                <span class="route__name">B 服</span>
+                <span class="route__latest">最新 3.8.0</span>
+              </button>
+              <button type="button" class="route" data-server="global" aria-pressed="false">
+                <span class="route__name">国际服</span>
+                <span class="route__latest">最新 3.9.0</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="launch-row">
+            <button
+              type="button"
+              class="utility-toggle"
+              id="utilityToggle"
+              aria-label="打开启动工具与选项"
+              aria-haspopup="dialog"
+              aria-expanded="false"
+              aria-controls="utilityPanel"
+            >
+              <svg><use href="#i-menu" /></svg>
+              <span>工具</span>
+            </button>
+            <button type="button" class="launch-button" id="launchButton">
+              <span class="launch-button__text">
+                <span class="launch-button__sub" id="launchSub">官服 · 3.8.0</span>
+                <span class="launch-button__label" id="launchLabel">进入游戏</span>
+              </span>
+              <span class="launch-button__icon" aria-hidden="true">
+                <svg><use href="#i-arrow" /></svg>
+              </span>
+            </button>
+          </div>
+          <p class="launch-meta" id="launchMeta">启动后自动记录运行状态 · 当前无需更新</p>
+        </section>
+
+        <div class="utility-panel" id="utilityPanel" role="dialog" aria-label="启动工具与选项" hidden>
+          <div class="utility-heading">
+            <div>
+              <h2>出航前</h2>
+              <p>校验、清理和工具设置收在这里；版本更新会自动在左下角提醒。</p>
+            </div>
+            <button type="button" class="icon-button" id="utilityClose" aria-label="关闭工具面板">
+              <svg><use href="#i-x" /></svg>
+            </button>
+          </div>
+
+          <div class="utility-grid">
+            <button type="button" class="tool-item" data-tool="校验修复">
+              <span class="tool-item__icon"><svg><use href="#i-file-check" /></svg></span>
+              <span><strong>校验修复</strong><small>补全缺失或损坏的文件</small></span>
+            </button>
+            <button type="button" class="tool-item" data-tool="磁盘清理">
+              <span class="tool-item__icon"><svg><use href="#i-trash" /></svg></span>
+              <span><strong>磁盘清理</strong><small>按类别查看并释放占用</small></span>
+            </button>
+            <button type="button" class="tool-item" data-tool="工具设置">
+              <span class="tool-item__icon"><svg><use href="#i-sliders" /></svg></span>
+              <span><strong>工具设置</strong><small>下载连接、代理与提醒</small></span>
+            </button>
+          </div>
+
+          <div class="utility-section">
+            <h3>国际服缓存</h3>
+            <div class="cache-options" role="radiogroup" aria-label="国际服缓存策略">
+              <button type="button" role="radio" aria-checked="true" class="cache-option is-selected" data-cache="auto">自动</button>
+              <button type="button" role="radio" aria-checked="false" class="cache-option" data-cache="full">完整</button>
+              <button type="button" role="radio" aria-checked="false" class="cache-option" data-cache="patch">补丁</button>
+            </div>
+            <p class="utility-hint" id="cacheHint">按文件系统自动选择，省空间也省心。</p>
+          </div>
+
+          <div class="utility-section utility-options">
+            <label class="check-line">
+              <input type="checkbox" id="onlySwitchOption" />
+              <span>只切换，不启动游戏</span>
+            </label>
+            <label class="check-line">
+              <input type="checkbox" id="forceVerifyOption" />
+              <span>强制全量校验</span>
+            </label>
+          </div>
+
+          <div class="utility-quick">
+            <button type="button" data-quick="打开游戏目录">打开游戏目录</button>
+            <button type="button" data-quick="打开配置文件">配置文件</button>
+            <button type="button" class="is-danger" data-quick="强制结束游戏">结束游戏</button>
+          </div>
+        </div>
+
+        <dialog class="blocked-dialog" id="blockedDialog" aria-labelledby="blocked-title" aria-describedby="blocked-desc">
+          <div class="blocked-dialog__top">
+            <span class="blocked-dialog__icon" aria-hidden="true"><svg><use href="#i-shield" /></svg></span>
+            <div>
+              <span class="blocked-dialog__kicker">启动保护</span>
+              <h2 id="blocked-title">启动被 ww-manager 拦住了</h2>
+              <p id="blocked-desc">
+                ww-manager 在准备切换时长时间没有进展，可能被其他工具或网络卡住。游戏还没有启动。
+              </p>
+              <span class="blocked-dialog__tool">涉及工具：ww-manager</span>
+            </div>
+          </div>
+          <div class="blocked-dialog__actions">
+            <button type="button" class="button button--line" id="blockedCancel">先不启动</button>
+            <button type="button" class="button button--solid" id="blockedSkip">跳过工具，进入当前服</button>
+          </div>
+        </dialog>
+      </main>
+
+      <footer class="prototype-foot">
+        <p>这是只用于评审的设计原型：所有进度、日志和弹窗均为演示数据，不会调用 ww-manager、启动游戏或修改任何文件。</p>
+        <p>参考：鸣潮官方启动器 2.0 的构图思路、Hydra 的下载入口层级、Heroic 的语义化设计令牌。</p>
+      </footer>
+    </div>
+
+    <script type="module" src="./preview.js"></script>
+  </body>
+</html>

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "鸣潮启动台",
+  "version": "0.7.0",
+  "identifier": "com.wwlauncher.desktop",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://127.0.0.1:5173",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "鸣潮 · 启动台",
+        "width": 1200,
+        "height": 820,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": true,
+        "fullscreen": false,
+        "decorations": false,
+        "center": true,
+        "shadow": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; form-action 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "shortDescription": "潮汐启动台 · 非官方开源启动器",
+    "longDescription": "非官方《鸣潮》桌面启动器：潮汐驾驶台界面、原创默认背景与随壁纸变化的主题配色；通过 ww-manager 接入启动与切服、国际服缓存策略、校验修复、磁盘清理、工具设置、增量更新、上游更新提醒、更新计划确认，以及进入游戏时暂停更新并保留断点。"
+  }
+}
