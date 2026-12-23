@@ -142,6 +142,9 @@ export function createTauriApi(): LauncherApi {
     runGameDownload(request: GameDownloadRequest) {
       return invoke<OperationResult>('run_game_download', { request });
     },
+    cancelJob() {
+      return invoke<boolean>('cancel_job');
+    },
     wallpaperStatus() {
       return invoke<WallpaperPackStatus>('wallpaper_status');
     },

@@ -324,6 +324,19 @@ pub fn pause_active(state: &AppState) -> bool {
     true
 }
 
+/// Manually cancel the current job (tier switch, game download, ...): mark the
+/// cancellation request and kill the active child process tree. Returns false
+/// when no child is running.
+pub fn cancel_active(state: &AppState) -> bool {
+    let pid = match state.active_pid() {
+        Some(pid) => pid,
+        None => return false,
+    };
+    state.request_cancel();
+    crate::process::terminate_process_tree(pid);
+    true
+}
+
 fn valid_pending(checkpoint: &DownloadCheckpoint) -> bool {
     if checkpoint.schema != CHECKPOINT_SCHEMA {
         return false;

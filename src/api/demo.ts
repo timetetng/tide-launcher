@@ -461,6 +461,9 @@ export function createDemoApi(): LauncherApi {
       log('game-download', '[完成] 游戏本体下载完成。', 'success');
       return success('game-download', '游戏本体已下载完成（演示）');
     },
+    async cancelJob(): Promise<boolean> {
+      return false;
+    },
     async wallpaperStatus(): Promise<WallpaperPackStatus> {
       await wait(60);
       return demoWallpaperStatus();

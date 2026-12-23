@@ -107,6 +107,13 @@ async fn pause_download(state: State<'_, AppState>) -> Result<bool, String> {
     blocking(move || download::pause_active(&state)).await
 }
 
+/// Cancel the active non-resumable job (tier switch / game download).
+#[tauri::command]
+async fn cancel_job(state: State<'_, AppState>) -> Result<bool, String> {
+    let state = state.inner().clone();
+    blocking(move || download::cancel_active(&state)).await
+}
+
 #[tauri::command]
 async fn get_update_reminder() -> Result<reminder::UpdateReminder, String> {
     blocking(reminder::latest).await
@@ -310,6 +317,7 @@ pub fn run() {
             discard_pending_download,
             resume_download,
             pause_download,
+            cancel_job,
             get_update_reminder,
             get_update_plan,
             get_settings,
