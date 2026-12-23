@@ -323,7 +323,8 @@ pub fn fetch(app: &AppHandle, state: &AppState) -> Result<WallpaperStatus, Strin
     }
     let result = fetch_inner(app, state);
     FETCHING.store(false, Ordering::SeqCst);
-    result
+    result?;
+    Ok(status())
 }
 
 fn fetch_inner(app: &AppHandle, state: &AppState) -> Result<WallpaperStatus, String> {

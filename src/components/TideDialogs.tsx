@@ -491,7 +491,7 @@ export function WallpaperPackDialog({
       heading="官方壁纸包"
       subtitle="把官方壁纸下载到启动器自己的目录，下载完成后会立刻替换轮播壁纸。"
       icon={<Download size={18} strokeWidth={1.8} />}
-      locked={fetching}
+      locked={busy}
       onClose={onClose}
       footer={
         <>
@@ -529,7 +529,7 @@ export function WallpaperPackDialog({
                     ? `继续拉取（${installed}/${total}）`
                     : `拉取壁纸包${pack?.totalBytes ? ` · ${formatBytes(pack.totalBytes)}` : ''}`}
             </button>
-            <button type="button" className="button button--outline" disabled={fetching} onClick={onClose}>
+            <button type="button" className="button button--outline" disabled={busy} onClick={onClose}>
               关闭
             </button>
           </div>
