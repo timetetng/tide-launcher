@@ -5,6 +5,7 @@
 //! and separate arguments (no shell string is ever built from user input).
 
 mod backend;
+mod background;
 mod cleanup;
 mod config;
 mod download;
@@ -256,6 +257,53 @@ async fn wallpaper_remove() -> Result<wallpaper::WallpaperStatus, String> {
     blocking(wallpaper::remove).await?
 }
 
+#[tauri::command]
+async fn background_status() -> Result<background::BackgroundStatus, String> {
+    blocking(background::status).await
+}
+
+#[tauri::command]
+async fn pick_background_dir(
+    app: AppHandle,
+) -> Result<Option<background::BackgroundStatus>, String> {
+    blocking(move || background::pick_dir_and_apply(&app)).await?
+}
+
+#[tauri::command]
+async fn pick_background_file(
+    app: AppHandle,
+) -> Result<Option<background::BackgroundStatus>, String> {
+    blocking(move || background::pick_file_and_apply(&app)).await?
+}
+
+#[tauri::command]
+async fn clear_custom_background() -> Result<background::BackgroundStatus, String> {
+    blocking(background::clear_custom).await?
+}
+
+#[tauri::command]
+async fn set_background_source(source: String) -> Result<background::BackgroundStatus, String> {
+    blocking(move || background::set_source(&source)).await?
+}
+
+#[tauri::command]
+async fn set_background_rotation(
+    mode: String,
+    interval_seconds: u64,
+) -> Result<background::BackgroundStatus, String> {
+    blocking(move || background::set_rotation(&mode, interval_seconds)).await?
+}
+
+#[tauri::command]
+async fn set_fixed_background(key: String) -> Result<(), String> {
+    blocking(move || background::set_fixed_key(&key)).await?
+}
+
+#[tauri::command]
+async fn custom_background_theme(path: String) -> Result<background::WallpaperTheme, String> {
+    blocking(move || background::theme_for(&path)).await?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[allow(unused_mut)]
@@ -296,6 +344,7 @@ pub fn run() {
             let _ = app
                 .asset_protocol_scope()
                 .allow_directory(crate::wallpaper::pack_dir(), true);
+            crate::background::allow_saved_scope(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -340,6 +389,14 @@ pub fn run() {
             wallpaper_status,
             wallpaper_fetch,
             wallpaper_remove,
+            background_status,
+            pick_background_dir,
+            pick_background_file,
+            clear_custom_background,
+            set_background_source,
+            set_background_rotation,
+            set_fixed_background,
+            custom_background_theme,
         ])
         .run(context)
         .expect("error while running 鸣潮启动台");
