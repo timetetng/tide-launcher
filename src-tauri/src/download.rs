@@ -324,16 +324,18 @@ pub fn pause_active(state: &AppState) -> bool {
     true
 }
 
-/// Manually cancel the current job (tier switch, game download, ...): mark the
-/// cancellation request and kill the active child process tree. Returns false
-/// when no child is running.
+/// Manually cancel the current job (download, update, predownload, resource
+/// download, backend update, ...): mark the cancellation request and kill the
+/// active child process tree. Returns false when no job is running.
 pub fn cancel_active(state: &AppState) -> bool {
-    let pid = match state.active_pid() {
-        Some(pid) => pid,
-        None => return false,
-    };
-    state.request_cancel();
-    crate::process::terminate_process_tree(pid);
+    let pid = state.active_pid();
+    if pid.is_none() && !state.has_active_job() {
+        return false;
+    }
+    state.request_user_cancel();
+    if let Some(pid) = pid {
+        crate::process::terminate_process_tree(pid);
+    }
     true
 }
 

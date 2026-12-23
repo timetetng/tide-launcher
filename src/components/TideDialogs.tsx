@@ -157,6 +157,7 @@ export interface BackendDialogProps {
   error: string | null;
   onCheck: () => void;
   onUpdate: () => void;
+  onCancel: () => void;
   onGithub: () => void;
   onClose: () => void;
 }
@@ -168,6 +169,7 @@ export function BackendDialog({
   error,
   onCheck,
   onUpdate,
+  onCancel,
   onGithub,
   onClose,
 }: BackendDialogProps) {
@@ -223,6 +225,11 @@ export function BackendDialog({
                   <Download size={14} aria-hidden="true" />
                 )}
                 {busy ? '正在更新…' : `更新到 ${info.latestVersion}`}
+              </button>
+            )}
+            {busy && (
+              <button type="button" className="button button--outline" onClick={onCancel}>
+                取消更新
               </button>
             )}
             <button type="button" className="button button--outline" disabled={busy} onClick={onClose}>
@@ -547,6 +554,7 @@ export interface WallpaperPackDialogProps {
   busy: boolean;
   onClose: () => void;
   onFetch: () => void;
+  onCancel: () => void;
   onRemove: () => void;
 }
 
@@ -556,6 +564,7 @@ export function WallpaperPackDialog({
   busy,
   onClose,
   onFetch,
+  onCancel,
   onRemove,
 }: WallpaperPackDialogProps) {
   const installed = pack?.installedCount ?? 0;
@@ -607,6 +616,11 @@ export function WallpaperPackDialog({
                     ? `继续拉取（${installed}/${total}）`
                     : `拉取壁纸包${pack?.totalBytes ? ` · ${formatBytes(pack.totalBytes)}` : ''}`}
             </button>
+            {fetching && (
+              <button type="button" className="button button--outline" onClick={onCancel}>
+                取消下载
+              </button>
+            )}
             <button type="button" className="button button--outline" disabled={busy} onClick={onClose}>
               关闭
             </button>

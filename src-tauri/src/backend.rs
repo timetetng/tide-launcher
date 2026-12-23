@@ -353,7 +353,7 @@ fn uv_works() -> bool {
 }
 
 #[cfg(windows)]
-fn download_uv(app: &AppHandle, action: &str) -> Result<(), String> {
+fn download_uv(app: &AppHandle, state: &AppState, action: &str) -> Result<(), String> {
     fs::create_dir_all(tmp_dir()).map_err(|e| format!("无法创建后端目录：{e}"))?;
     fs::create_dir_all(uv_dir()).map_err(|e| format!("无法创建 uv 目录：{e}"))?;
     let script_dir = env::temp_dir().join("ww-launcher-tauri");
@@ -383,8 +383,16 @@ fn download_uv(app: &AppHandle, action: &str) -> Result<(), String> {
     .arg(&zip)
     .arg("-Dest")
     .arg(uv_dir());
-    let captured = process::capture(cmd, FETCH_TIMEOUT)
-        .map_err(|e| format!("下载 uv 失败：{e}"))?;
+    let captured = match process::capture_cancellable(cmd, FETCH_TIMEOUT, state) {
+        Ok(captured) => captured,
+        Err(error) => {
+            let _ = fs::remove_file(&zip);
+            if state.is_cancelled() {
+                return Err("已取消".to_string());
+            }
+            return Err(format!("下载 uv 失败：{error}"));
+        }
+    };
     let _ = fs::remove_file(&zip);
     if captured.exit_code != 0 {
         return Err(format!("下载 uv 失败：{}", detail_of(&captured)));
@@ -396,15 +404,15 @@ fn download_uv(app: &AppHandle, action: &str) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn download_uv(_app: &AppHandle, _action: &str) -> Result<(), String> {
+fn download_uv(_app: &AppHandle, _state: &AppState, _action: &str) -> Result<(), String> {
     Err("自动安装后端目前只支持 Windows。".to_string())
 }
 
-fn ensure_uv(app: &AppHandle, action: &str) -> Result<PathBuf, String> {
+fn ensure_uv(app: &AppHandle, state: &AppState, action: &str) -> Result<PathBuf, String> {
     if uv_works() {
         return Ok(uv_exe());
     }
-    download_uv(app, action)?;
+    download_uv(app, state, action)?;
     if !uv_works() {
         return Err("uv 已下载，但无法运行 uv.exe --version。".to_string());
     }
@@ -420,12 +428,31 @@ fn ensure_uv(app: &AppHandle, action: &str) -> Result<PathBuf, String> {
 /// First-run install: download uv and let it install ww-manager (uv also
 /// fetches its own managed Python 3.13) into the launcher's backend folder.
 pub fn install(app: &AppHandle, state: &AppState) -> Result<BackendInfo, String> {
+    let _guard = state.try_acquire_kind(ACTION_INSTALL)?;
+    state.clear_cancel();
+    let result = install_inner(app, state);
+    let cancelled = state.is_cancelled();
+    state.clear_cancel();
+    match result {
+        Err(message) if cancelled && message == "已取消" => {
+            emit_log(
+                app,
+                ACTION_INSTALL,
+                "[提示] 已取消安装 ww-manager。",
+                Some("warn"),
+            );
+            Err("已取消安装 ww-manager".to_string())
+        }
+        other => other,
+    }
+}
+
+fn install_inner(app: &AppHandle, state: &AppState) -> Result<BackendInfo, String> {
     if !cfg!(windows) {
         return Err("自动安装后端目前只支持 Windows。".to_string());
     }
-    let _guard = state.try_acquire_kind(ACTION_INSTALL)?;
     emit_log(app, ACTION_INSTALL, "[开始] 准备安装 ww-manager 后端…", None);
-    let uv = ensure_uv(app, ACTION_INSTALL)?;
+    let uv = ensure_uv(app, state, ACTION_INSTALL)?;
     emit_log(
         app,
         ACTION_INSTALL,
@@ -435,8 +462,15 @@ pub fn install(app: &AppHandle, state: &AppState) -> Result<BackendInfo, String>
     let mut cmd = process::hidden_command(&uv);
     apply_managed_env(&mut cmd);
     cmd.args(["tool", "install", "ww-manager", "--python", "3.13"]);
-    let captured = process::capture(cmd, INSTALL_TIMEOUT)
-        .map_err(|e| format!("运行 uv tool install 失败：{e}"))?;
+    let captured = match process::capture_cancellable(cmd, INSTALL_TIMEOUT, state) {
+        Ok(captured) => captured,
+        Err(error) => {
+            if state.is_cancelled() {
+                return Err("已取消".to_string());
+            }
+            return Err(format!("运行 uv tool install 失败：{error}"));
+        }
+    };
     if captured.exit_code != 0 {
         let detail = detail_of(&captured);
         emit_log(
@@ -474,17 +508,36 @@ pub fn install(app: &AppHandle, state: &AppState) -> Result<BackendInfo, String>
 /// (or a missing one) uses the managed uv and directories; a user's own uv
 /// tool install is upgraded with their uv and default directories.
 pub fn update(app: &AppHandle, state: &AppState) -> Result<BackendInfo, String> {
+    let _guard = state.try_acquire_kind(ACTION_UPDATE)?;
+    state.clear_cancel();
+    let result = update_inner(app, state);
+    let cancelled = state.is_cancelled();
+    state.clear_cancel();
+    match result {
+        Err(message) if cancelled && message == "已取消" => {
+            emit_log(
+                app,
+                ACTION_UPDATE,
+                "[提示] 已取消更新 ww-manager。",
+                Some("warn"),
+            );
+            Err("已取消更新 ww-manager".to_string())
+        }
+        other => other,
+    }
+}
+
+fn update_inner(app: &AppHandle, state: &AppState) -> Result<BackendInfo, String> {
     if !cfg!(windows) {
         return Err("自动更新后端目前只支持 Windows。".to_string());
     }
-    let _guard = state.try_acquire_kind(ACTION_UPDATE)?;
     let cfg = config::load();
     let found = cfg.ww_exe.clone().filter(|path| path.is_file());
     let managed_target = found.as_deref().map(is_managed_path).unwrap_or(true);
     emit_log(app, ACTION_UPDATE, "[开始] 正在更新 ww-manager…", None);
 
     let mut cmd = if managed_target {
-        let uv = ensure_uv(app, ACTION_UPDATE)?;
+        let uv = ensure_uv(app, state, ACTION_UPDATE)?;
         let mut cmd = process::hidden_command(&uv);
         apply_managed_env(&mut cmd);
         cmd
@@ -495,8 +548,15 @@ pub fn update(app: &AppHandle, state: &AppState) -> Result<BackendInfo, String> 
         process::hidden_command(&uv)
     };
     cmd.args(["tool", "upgrade", "ww-manager"]);
-    let captured = process::capture(cmd, INSTALL_TIMEOUT)
-        .map_err(|e| format!("运行 uv tool upgrade 失败：{e}"))?;
+    let captured = match process::capture_cancellable(cmd, INSTALL_TIMEOUT, state) {
+        Ok(captured) => captured,
+        Err(error) => {
+            if state.is_cancelled() {
+                return Err("已取消".to_string());
+            }
+            return Err(format!("运行 uv tool upgrade 失败：{error}"));
+        }
+    };
     if captured.exit_code != 0 {
         let detail = detail_of(&captured);
         emit_log(

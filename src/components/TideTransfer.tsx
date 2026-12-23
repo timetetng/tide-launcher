@@ -23,10 +23,11 @@ export function progressPercent(progress: DownloadProgress): number {
 
 interface DownloadProps {
   progress: DownloadProgress;
+  onCancel?: () => void;
 }
 
 /** Live transfer instrument in the bottom-left rail. */
-export function TideDownloadPanel({ progress }: DownloadProps) {
+export function TideDownloadPanel({ progress, onCancel }: DownloadProps) {
   const percent = progressPercent(progress);
   const determinate = !progress.indeterminate && progress.totalBytes > 0;
   const processing = !progress.downloading;
@@ -98,6 +99,21 @@ export function TideDownloadPanel({ progress }: DownloadProps) {
       <p id="downloadNote" className="panel-note">
         可直接启动当前服务器；进入游戏或关闭窗口会先暂停下载并保存进度，下次打开仍可继续。
       </p>
+      {onCancel && (
+        <div className="download-actions">
+          <button
+            type="button"
+            className="button button--outline button--small"
+            onClick={onCancel}
+          >
+            {progress.action === 'resource-tier'
+              ? '取消切换'
+              : progress.action === 'incremental-apply'
+                ? '取消应用'
+                : '取消下载'}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

@@ -97,9 +97,23 @@ export function SetupDialog({ api, info, onInfoChange, onFinished, onClose }: Se
       setStepNote('');
       finishIfReady(next);
     } catch (reason) {
-      setError(errorText(reason));
+      const text = errorText(reason);
+      if (text.startsWith('已取消')) {
+        setStepNote('');
+        setError(null);
+      } else {
+        setError(text);
+      }
     } finally {
       setBusy(null);
+    }
+  };
+
+  const handleCancelInstall = async () => {
+    try {
+      await api.cancelJob();
+    } catch {
+      // Best-effort cancellation; the install promise reports the outcome.
     }
   };
 
@@ -185,19 +199,30 @@ export function SetupDialog({ api, info, onInfoChange, onFinished, onClose }: Se
               </p>
             )}
             {!backendReady && (
-              <button
-                type="button"
-                className="button button--primary setup-step__action"
-                disabled={locked}
-                onClick={() => void handleInstall()}
-              >
-                {busy === 'install' ? (
-                  <LoaderCircle size={14} className="spin" aria-hidden="true" />
-                ) : (
-                  <Download size={14} aria-hidden="true" />
+              <div className="setup-step__actions">
+                <button
+                  type="button"
+                  className="button button--primary setup-step__action"
+                  disabled={locked}
+                  onClick={() => void handleInstall()}
+                >
+                  {busy === 'install' ? (
+                    <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                  ) : (
+                    <Download size={14} aria-hidden="true" />
+                  )}
+                  {busy === 'install' ? '正在安装 ww-manager…' : '一键安装 ww-manager'}
+                </button>
+                {busy === 'install' && (
+                  <button
+                    type="button"
+                    className="button button--outline setup-step__action"
+                    onClick={() => void handleCancelInstall()}
+                  >
+                    取消安装
+                  </button>
                 )}
-                {busy === 'install' ? '正在安装 ww-manager…' : '一键安装 ww-manager'}
-              </button>
+              </div>
             )}
           </section>
 

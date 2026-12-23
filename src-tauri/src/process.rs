@@ -134,11 +134,38 @@ pub struct Captured {
 
 /// Bounded-output process capture for short read-only commands (status,
 /// config, tasklist). Output is collected concurrently so pipes cannot block.
-pub fn capture(mut cmd: Command, timeout: Duration) -> Result<Captured, String> {
+pub fn capture(cmd: Command, timeout: Duration) -> Result<Captured, String> {
+    capture_with(cmd, timeout, None)
+}
+
+/// Like `capture`, but stops the child process tree as soon as the person
+/// presses cancel, so backend installs/updates can be interrupted.
+pub fn capture_cancellable(
+    cmd: Command,
+    timeout: Duration,
+    state: &crate::state::AppState,
+) -> Result<Captured, String> {
+    capture_with(cmd, timeout, Some(state))
+}
+
+fn capture_with(
+    mut cmd: Command,
+    timeout: Duration,
+    state: Option<&crate::state::AppState>,
+) -> Result<Captured, String> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("无法启动进程：{e}"))?;
+    let pid = child.id();
+    if let Some(state) = state {
+        if !state.register_child(pid) {
+            let _ = child.kill();
+            let _ = child.wait();
+            state.clear_child(pid);
+            return Err("已取消".to_string());
+        }
+    }
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let out_handle = stdout.map(|mut pipe| {
@@ -158,27 +185,48 @@ pub fn capture(mut cmd: Command, timeout: Duration) -> Result<Captured, String> 
     let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break status,
+            Ok(Some(status)) => break Ok(status),
             Ok(None) => {
-                if Instant::now() >= deadline {
+                if state.map(|s| s.is_cancelled()).unwrap_or(false) {
+                    terminate_process_tree(pid);
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!(
+                    break Err("已取消".to_string());
+                }
+                if Instant::now() >= deadline {
+                    terminate_process_tree(pid);
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break Err(format!(
                         "命令响应超时（{} 秒）",
                         timeout.as_secs().max(1)
                     ));
                 }
                 thread::sleep(Duration::from_millis(25));
             }
-            Err(e) => return Err(format!("读取进程状态失败：{e}")),
+            Err(e) => {
+                terminate_process_tree(pid);
+                let _ = child.kill();
+                let _ = child.wait();
+                break Err(format!("读取进程状态失败：{e}"));
+            }
         }
     };
+    if let Some(state) = state {
+        state.clear_child(pid);
+    }
     let stdout = out_handle
         .and_then(|h| h.join().ok())
         .unwrap_or_default();
     let stderr = err_handle
         .and_then(|h| h.join().ok())
         .unwrap_or_default();
+    let status = status?;
+    if let Some(state) = state {
+        if state.is_cancelled() {
+            return Err("已取消".to_string());
+        }
+    }
     Ok(Captured {
         exit_code: status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&stdout).into_owned(),

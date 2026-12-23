@@ -4,11 +4,13 @@ use std::sync::{Arc, Mutex};
 use crate::download::DownloadRuntime;
 
 /// Why the active helper process was stopped. Closing the window keeps
-/// priority; pausing is the explicit "I want to enter the game now" gesture.
+/// priority; pausing is the explicit "I want to enter the game now" gesture,
+/// Cancel is the person pressing a cancel button in the UI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CancelReason {
     Close,
     Pause,
+    Cancel,
 }
 
 /// Mutating ww operations are serialized, while a cached status read stays
@@ -61,6 +63,18 @@ impl AppState {
             .unwrap_or_else(|e| e.into_inner()) = Some(CancelReason::Close);
     }
 
+    /// The person pressed a cancel button in the UI. A pending close or
+    /// resume-pause request is never downgraded.
+    pub fn request_user_cancel(&self) {
+        let mut reason = self
+            .cancel_reason
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if reason.is_none() {
+            *reason = Some(CancelReason::Cancel);
+        }
+    }
+
     /// Request a resumable pause. A pending close request is never downgraded.
     pub fn request_pause(&self) {
         let mut reason = self
@@ -93,8 +107,9 @@ impl AppState {
             .unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn is_paused(&self) -> bool {
-        self.cancel_reason() == Some(CancelReason::Pause)
+    /// True while a guarded (mutating) job is running.
+    pub fn has_active_job(&self) -> bool {
+        self.active.load(Ordering::SeqCst)
     }
 
     /// Publish the pid of the current child. Returns false when cancellation

@@ -806,9 +806,15 @@ export default function App() {
         notify(result.message, 'success');
         await wait(DONE_BEAT_MS);
       } else {
-        setRunError(true);
-        setLiveMessage(`${result.message} 运行记录已保留，可查看或清空。`);
-        notify(`${result.message} 运行记录已保留`, 'error');
+        const cancelled = (result.message ?? '').startsWith('已取消');
+        if (cancelled) {
+          setLiveMessage(result.message);
+          notify(result.message, 'success');
+        } else {
+          setRunError(true);
+          setLiveMessage(`${result.message} 运行记录已保留，可查看或清空。`);
+          notify(`${result.message} 运行记录已保留`, 'error');
+        }
       }
     } catch (error) {
       const reason = errorText(error);
@@ -822,6 +828,7 @@ export default function App() {
       runLock.current = false;
       downloadVisibleRef.current = false;
       publishDownload(null);
+      void api.getPendingDownload().then(setPendingDownload).catch(() => {});
       if (succeeded) scheduleActivityDismiss();
       void refreshUpdateReminder();
       void refreshUpdatePlan();
@@ -867,10 +874,15 @@ export default function App() {
       scheduleActivityDismiss();
     } catch (error) {
       const reason = errorText(error);
-      appendLog(`[错误] ${reason}`, 'error');
-      setRunError(true);
-      setLiveMessage(`更新 ww-manager 失败：${reason}`);
-      notify(`更新 ww-manager 失败：${reason}`, 'error');
+      if (reason.startsWith('已取消')) {
+        setLiveMessage(reason);
+        notify(reason, 'success');
+      } else {
+        appendLog(`[错误] ${reason}`, 'error');
+        setRunError(true);
+        setLiveMessage(`更新 ww-manager 失败：${reason}`);
+        notify(`更新 ww-manager 失败：${reason}`, 'error');
+      }
     } finally {
       backendBusyRef.current = false;
       setBackendBusy(null);
@@ -903,7 +915,13 @@ export default function App() {
         notify(`拉取壁纸失败：${next.error}`, 'error');
       }
     } catch (error) {
-      notify(`拉取壁纸失败：${errorText(error)}`, 'error');
+      const reason = errorText(error);
+      if (reason.includes('已取消')) {
+        setLiveMessage('已取消拉取官方壁纸包');
+        notify('已取消拉取官方壁纸包', 'success');
+      } else {
+        notify(`拉取壁纸失败：${reason}`, 'error');
+      }
     } finally {
       setWallpaperBusy(false);
     }
@@ -923,11 +941,11 @@ export default function App() {
     }
   };
 
-  const handleCancelPackJob = async () => {
-    if (!packJobActive) return;
+  const handleCancelJob = async () => {
     try {
       const ok = await api.cancelJob();
       if (!ok) notify('当前没有正在运行的任务', 'error');
+      else setLiveMessage('正在取消任务…');
     } catch (error) {
       notify(`取消失败：${errorText(error)}`, 'error');
     }
@@ -944,13 +962,16 @@ export default function App() {
         notify(result.message || '画质档位已切换', 'success');
         setTierDialogOpen(false);
       } else {
-        notify(result.message || '切换画质档位失败', 'error');
+        const cancelled = (result.message ?? '').startsWith('已取消');
+        setLiveMessage(result.message || '切换画质档位失败');
+        notify(result.message || '切换画质档位失败', cancelled ? 'success' : 'error');
       }
     } catch (error) {
       notify(`切换画质档位失败：${errorText(error)}`, 'error');
     } finally {
       setPackJob(null);
       clearDownloadIfOwned();
+      void api.getPendingDownload().then(setPendingDownload).catch(() => {});
       void refreshUpdateReminder();
       void refreshUpdatePlan();
     }
@@ -967,7 +988,9 @@ export default function App() {
         notify(result.message || '游戏本体下载完成', 'success');
         setGameDownloadOpen(false);
       } else {
-        notify(result.message || '下载游戏失败', 'error');
+        const cancelled = (result.message ?? '').startsWith('已取消');
+        setLiveMessage(result.message || '下载游戏失败');
+        notify(result.message || '下载游戏失败', cancelled ? 'success' : 'error');
       }
       void refreshBackendInfo();
       void refreshLatestVersions();
@@ -1364,6 +1387,7 @@ export default function App() {
             onPlanInstall={handlePlanInstallRequest}
             onPlanLater={handlePlanLater}
             onTierClick={() => setTierDialogOpen(true)}
+            onCancelDownload={() => void handleCancelJob()}
           />
 
           <TideHelm
@@ -1479,6 +1503,7 @@ export default function App() {
           error={backendError}
           onCheck={() => void handleBackendCheck()}
           onUpdate={() => void handleBackendUpdate()}
+          onCancel={() => void handleCancelJob()}
           onGithub={() => void handleOpenGithub()}
           onClose={() => setBackendDialogOpen(false)}
         />
@@ -1493,7 +1518,7 @@ export default function App() {
           progress={download?.action === 'resource-tier' ? download : null}
           onClose={() => setTierDialogOpen(false)}
           onSelect={(tier) => void handleTierSelect(tier)}
-          onCancel={() => void handleCancelPackJob()}
+          onCancel={() => void handleCancelJob()}
         />
       )}
 
@@ -1506,7 +1531,7 @@ export default function App() {
           progress={download?.action === 'game-download' ? download : null}
           onClose={() => setGameDownloadOpen(false)}
           onConfirm={(server, tier) => void handleGameDownload(server, tier)}
-          onCancel={() => void handleCancelPackJob()}
+          onCancel={() => void handleCancelJob()}
         />
       )}
 
@@ -1517,6 +1542,7 @@ export default function App() {
           busy={wallpaperBusy}
           onClose={() => setWallpaperDialogOpen(false)}
           onFetch={() => void handleWallpaperFetch()}
+          onCancel={() => void handleCancelJob()}
           onRemove={() => void handleWallpaperRemove()}
         />
       )}
