@@ -14,6 +14,7 @@ mod state;
 mod transfer;
 mod update_plan;
 mod versions;
+mod wallpaper;
 mod ww;
 
 use tauri::{AppHandle, Manager, State};
@@ -203,6 +204,50 @@ async fn get_latest_versions() -> Result<versions::LatestVersions, String> {
     blocking(versions::latest).await
 }
 
+#[tauri::command]
+async fn tier_status() -> Result<ww::TierStatus, String> {
+    blocking(ww::tier_status).await
+}
+
+#[tauri::command]
+async fn run_tier_switch(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ww::TierSwitchRequest,
+) -> Result<ww::OperationResult, String> {
+    let state = state.inner().clone();
+    blocking(move || ww::run_tier_switch(&app, &state, request)).await
+}
+
+#[tauri::command]
+async fn run_game_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ww::GameDownloadRequest,
+) -> Result<ww::OperationResult, String> {
+    let state = state.inner().clone();
+    blocking(move || ww::run_game_download(&app, &state, request)).await
+}
+
+#[tauri::command]
+async fn wallpaper_status() -> Result<wallpaper::WallpaperStatus, String> {
+    blocking(wallpaper::status).await
+}
+
+#[tauri::command]
+async fn wallpaper_fetch(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<wallpaper::WallpaperStatus, String> {
+    let state = state.inner().clone();
+    blocking(move || wallpaper::fetch(&app, &state)).await?
+}
+
+#[tauri::command]
+async fn wallpaper_remove() -> Result<wallpaper::WallpaperStatus, String> {
+    blocking(wallpaper::remove).await?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[allow(unused_mut)]
@@ -237,6 +282,14 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(AppState::new())
+        .setup(|app| {
+            // Runtime-fetched official wallpapers live under the launcher's
+            // own profile dir; let the webview read only that folder.
+            let _ = app
+                .asset_protocol_scope()
+                .allow_directory(crate::wallpaper::pack_dir(), true);
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if matches!(
                 event,
@@ -272,6 +325,12 @@ pub fn run() {
             backend_update,
             pick_game_dir,
             set_game_dir,
+            tier_status,
+            run_tier_switch,
+            run_game_download,
+            wallpaper_status,
+            wallpaper_fetch,
+            wallpaper_remove,
         ])
         .run(context)
         .expect("error while running 鸣潮启动台");

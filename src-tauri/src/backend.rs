@@ -635,15 +635,21 @@ pub fn pick_game_dir() -> Result<Option<GameDirPick>, String> {
 }
 
 /// Validate the chosen directory and persist GameDir/GameExe into config.ini.
+/// An existing directory without the exe is accepted as a download target.
 pub fn set_game_dir(path: &str) -> Result<BackendInfo, String> {
     let trimmed = path.trim();
     if trimmed.is_empty() {
         return Err("游戏目录不能为空。".to_string());
     }
     let picked = PathBuf::from(trimmed);
-    let (dir, exe) = resolve_game_dir(&picked)?;
-    let dir_text = dir.to_string_lossy().into_owned();
-    let exe_text = exe.to_string_lossy().into_owned();
+    let (dir_text, exe_text) = match resolve_game_dir(&picked) {
+        Ok((dir, exe)) => (
+            dir.to_string_lossy().into_owned(),
+            exe.to_string_lossy().into_owned(),
+        ),
+        Err(_) if picked.is_dir() => (picked.to_string_lossy().into_owned(), String::new()),
+        Err(message) => return Err(message),
+    };
     config::save_launcher_values(&[("GameDir", dir_text.as_str()), ("GameExe", exe_text.as_str())])?;
     Ok(info())
 }

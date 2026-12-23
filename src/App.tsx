@@ -18,9 +18,13 @@ import type {
   ToolJobKind,
   UpdatePlan,
   UpdateReminder,
+  WallpaperPackStatus,
+  WallpaperProgress,
 } from './api/types';
 import { serverById } from './data/mock';
+import { WALLPAPERS, type WallpaperAsset } from './data/wallpapers';
 import { useWallpaperRotation } from './hooks/useWallpaperRotation';
+import { packWallpapers } from './lib/wallpaperPack';
 import { wallpaperStyle } from './lib/tideWallpapers';
 import type {
   ActivityStatus,
@@ -36,6 +40,12 @@ import { TitleBar, type ConnectionState, type WindowAction } from './components/
 import { ToolDialog } from './components/ToolDialog';
 import { SetupDialog } from './components/SetupDialog';
 import { LaunchAlertDialog } from './components/TransferDialogs';
+import {
+  BackendDialog,
+  GameDownloadDialog,
+  TierDialog,
+  WallpaperPackDialog,
+} from './components/TideDialogs';
 import {
   TideHelm,
   TideRail,
@@ -113,7 +123,8 @@ export default function App() {
     () => (isTauriRuntime() ? createTauriApi() : createDemoApi()),
     [],
   );
-  const wallpaper = useWallpaperRotation();
+  const [wallpapers, setWallpapers] = useState<WallpaperAsset[]>(WALLPAPERS);
+  const wallpaper = useWallpaperRotation(wallpapers);
 
   const [status, setStatus] = useState<StatusInfo>(EMPTY_STATUS);
   const [statusPhase, setStatusPhase] = useState<ConnectionState>('loading');
@@ -151,6 +162,16 @@ export default function App() {
   const [backendInfo, setBackendInfo] = useState<BackendInfo | null>(null);
   const [setupDismissed, setSetupDismissed] = useState(false);
   const [backendBusy, setBackendBusy] = useState<'update' | null>(null);
+  const [backendChecking, setBackendChecking] = useState(false);
+  const [backendError, setBackendError] = useState<string | null>(null);
+  const [backendDialogOpen, setBackendDialogOpen] = useState(false);
+  const [packJob, setPackJob] = useState<'tier' | 'game-download' | null>(null);
+  const [tierDialogOpen, setTierDialogOpen] = useState(false);
+  const [gameDownloadOpen, setGameDownloadOpen] = useState(false);
+  const [wallpaperDialogOpen, setWallpaperDialogOpen] = useState(false);
+  const [wallpaperBusy, setWallpaperBusy] = useState(false);
+  const [wallpaperPack, setWallpaperPack] = useState<WallpaperPackStatus | null>(null);
+  const [wallpaperProgress, setWallpaperProgress] = useState<WallpaperProgress | null>(null);
 
   const runLock = useRef(false);
   const launchLock = useRef(false);
@@ -170,7 +191,8 @@ export default function App() {
   const backendBusyRef = useRef(false);
 
   const backendUpdating = backendBusy !== null;
-  const running = busy !== null || toolJob !== null || backendUpdating;
+  const packJobActive = packJob !== null;
+  const running = busy !== null || toolJob !== null || backendUpdating || packJobActive;
   const downloadActive = download !== null;
   const hardToolJob = toolJob !== null && toolJob !== 'download';
   const operationActive =
@@ -402,6 +424,37 @@ export default function App() {
     },
     [],
   );
+
+  // Official wallpaper pack: load status once and follow fetch progress.
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void api
+      .wallpaperStatus()
+      .then((next) => {
+        if (cancelled) return;
+        setWallpaperPack(next);
+        if (api.mode === 'native') {
+          const assets = packWallpapers(next.items);
+          setWallpapers(assets.length > 0 ? assets : WALLPAPERS);
+        }
+      })
+      .catch(() => {});
+    void api
+      .listenWallpaperEvents((progress) => {
+        if (!cancelled) setWallpaperProgress(progress);
+      })
+      .then((dispose) => {
+        if (cancelled) dispose();
+        else unlisten = dispose;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api]);
 
   // Connect to the real host (or the browser-only demo adapter) on mount.
   useEffect(() => {
@@ -824,6 +877,126 @@ export default function App() {
     }
   };
 
+  const applyWallpaperPack = (next: WallpaperPackStatus) => {
+    setWallpaperPack(next);
+    if (api.mode === 'native') {
+      const assets = packWallpapers(next.items);
+      setWallpapers(assets.length > 0 ? assets : WALLPAPERS);
+    }
+  };
+
+  const handleWallpaperFetch = async () => {
+    if (wallpaperBusy) return;
+    setWallpaperBusy(true);
+    setWallpaperProgress(null);
+    try {
+      const next = await api.wallpaperFetch();
+      applyWallpaperPack(next);
+      if (next.ok) {
+        notify(
+          next.installedCount > 0
+            ? `壁纸包已就绪（${next.installedCount}/${next.totalCount}）`
+            : '壁纸包没有新增内容',
+          next.complete ? 'success' : 'error',
+        );
+      } else if (next.error) {
+        notify(`拉取壁纸失败：${next.error}`, 'error');
+      }
+    } catch (error) {
+      notify(`拉取壁纸失败：${errorText(error)}`, 'error');
+    } finally {
+      setWallpaperBusy(false);
+    }
+  };
+
+  const handleWallpaperRemove = async () => {
+    if (wallpaperBusy) return;
+    setWallpaperBusy(true);
+    try {
+      const next = await api.wallpaperRemove();
+      applyWallpaperPack(next);
+      notify('已删除已下载的壁纸包', 'success');
+    } catch (error) {
+      notify(`删除壁纸失败：${errorText(error)}`, 'error');
+    } finally {
+      setWallpaperBusy(false);
+    }
+  };
+
+  const handleTierSelect = async (tier: string) => {
+    if (packJobActive || operationActiveRef.current) return;
+    setPackJob('tier');
+    setLiveMessage(`正在切换画质档位：${tier.toUpperCase()}…`);
+    try {
+      const result = await api.runTierSwitch({ tier });
+      if (result.status) applyStatus(result.status);
+      if (result.ok) {
+        notify(result.message || '画质档位已切换', 'success');
+        setTierDialogOpen(false);
+      } else {
+        notify(result.message || '切换画质档位失败', 'error');
+      }
+    } catch (error) {
+      notify(`切换画质档位失败：${errorText(error)}`, 'error');
+    } finally {
+      setPackJob(null);
+      void refreshUpdateReminder();
+      void refreshUpdatePlan();
+    }
+  };
+
+  const handleGameDownload = async (server: ServerId, tier: string) => {
+    if (packJobActive || operationActiveRef.current) return;
+    setPackJob('game-download');
+    setLiveMessage(`正在下载游戏本体：${server} · ${tier.toUpperCase()}…`);
+    try {
+      const result = await api.runGameDownload({ server, tier });
+      if (result.status) applyStatus(result.status);
+      if (result.ok) {
+        notify(result.message || '游戏本体下载完成', 'success');
+        setGameDownloadOpen(false);
+      } else {
+        notify(result.message || '下载游戏失败', 'error');
+      }
+      void refreshBackendInfo();
+      void refreshLatestVersions();
+    } catch (error) {
+      notify(`下载游戏失败：${errorText(error)}`, 'error');
+    } finally {
+      setPackJob(null);
+    }
+  };
+
+  const handleBackendCheck = async () => {
+    if (backendChecking || backendBusyRef.current) return;
+    setBackendChecking(true);
+    setBackendError(null);
+    try {
+      const next = await api.backendInfo();
+      setBackendInfo(next);
+      if (next.updateAvailable && next.latestVersion) {
+        notify(`ww-manager 有新版本 ${next.latestVersion}`, 'success');
+      } else {
+        notify(next.version ? `ww-manager ${next.version} 已是最新` : '未检测到 ww-manager', 'success');
+      }
+    } catch (error) {
+      const reason = errorText(error);
+      setBackendError(reason);
+      notify(`检查更新失败：${reason}`, 'error');
+    } finally {
+      setBackendChecking(false);
+    }
+  };
+
+  const handleOpenGithub = async () => {
+    try {
+      const result = await api.systemAction('github');
+      if (!result.ok) notify(result.message, 'error');
+    } catch (error) {
+      notify(`打开 GitHub 失败：${errorText(error)}`, 'error');
+    }
+  };
+
   const handleRefresh = async () => {
     if (refreshing || operationActiveRef.current) return;
     setRefreshing(true);
@@ -954,10 +1127,6 @@ export default function App() {
     setLiveMessage('已稍后提醒本次更新，可从启动按钮上方恢复，也可在工具里手动处理更新');
   };
 
-  const handleRestoreReminder = () => {
-    setUpdateReminderDismissed(false);
-  };
-
   const handlePlanLater = () => {
     setUpdatePlanDismissed(true);
     setLiveMessage('已收起安装提醒，更新内容仍保存在本机，可从启动按钮上方恢复');
@@ -1028,7 +1197,14 @@ export default function App() {
   // path is handled by Rust's CloseRequested hook, which stops the child and
   // saves the checkpoint immediately instead of refusing to close.
   const deckLocked =
-    busy !== null || hardToolJob || cacheSaving || killBusy || killConfirmOpen || applyConfirmOpen || backendUpdating;
+    busy !== null ||
+    hardToolJob ||
+    cacheSaving ||
+    killBusy ||
+    killConfirmOpen ||
+    applyConfirmOpen ||
+    backendUpdating ||
+    packJobActive;
   const auxLocked = deckLocked || downloadActive || resumeBusy;
   const resumePromptVisible = pendingDownload !== null && resumePromptOpen && !download;
   const flowBlocked =
@@ -1038,19 +1214,10 @@ export default function App() {
     launchAlert !== null ||
     killConfirmOpen ||
     applyConfirmOpen;
-  const updateReminderVisible = Boolean(
-    updateReminder &&
-      !updateReminderDismissed &&
-      download === null &&
-      !resumePromptVisible &&
-      !showActivity &&
-      !flowBlocked,
-  );
   const updatePlanVisible = Boolean(
     updatePlan?.available &&
       updatePlan.ready &&
       !updatePlanDismissed &&
-      !updateReminderVisible &&
       download === null &&
       !resumePromptVisible &&
       !showActivity &&
@@ -1061,23 +1228,6 @@ export default function App() {
 
   const selectedName = serverById(selectedServer)?.name ?? '未选择服务器';
   const chips: TideChip[] = [];
-  if (
-    updateReminder &&
-    updateReminderDismissed &&
-    busy === null &&
-    toolJob === null &&
-    download === null
-  ) {
-    const target = updateReminder.targetVersion || '新版本';
-    const label = updateReminder.isPredownload ? `预下载 ${target}` : `更新 ${target}`;
-    chips.push({
-      key: 'reminder',
-      label,
-      title: '打开版本更新提醒',
-      icon: 'download',
-      onClick: handleRestoreReminder,
-    });
-  }
   if (pendingDownload && !resumePromptOpen && busy === null && toolJob === null && download === null) {
     const savedPercent = progressPercent(pendingDownload.progress).toFixed(1);
     const updating = pendingDownload.action === 'incremental-download';
@@ -1120,7 +1270,7 @@ export default function App() {
   } else if (pendingDownload) {
     launchMeta = `更新已暂停 · 已保存 ${progressPercent(pendingDownload.progress).toFixed(1)}% · 可先进入游戏或稍后继续`;
   } else if (updateReminder && updateReminderDismissed) {
-    launchMeta = `${updateReminder.isPredownload ? '预下载已开放' : `有可用更新 ${updateReminder.targetVersion}`} · 可从上方恢复提醒，仍可直接进入游戏`;
+    launchMeta = `${updateReminder.isPredownload ? '预下载已开放' : `有可用更新 ${updateReminder.targetVersion}`} · 可从启动按钮左侧菜单处理，仍可直接进入游戏`;
   } else if (updateReminder && !updateReminderDismissed) {
     launchMeta = `${updateReminder.isPredownload ? '预下载已开放' : `有可用更新 ${updateReminder.targetVersion}`} · 可直接进入游戏，无需等待下载`;
   } else if (updatePlan?.available && updatePlan.ready) {
@@ -1154,15 +1304,13 @@ export default function App() {
           connection={statusPhase}
           toolVersion={status.ok ? status.toolVersion : undefined}
           connectionDetail={status.error}
-          backendUpdate={
-            backendInfo?.updateAvailable && backendInfo.latestVersion
-              ? {
-                  latest: backendInfo.latestVersion,
-                  busy: backendUpdating,
-                  onUpdate: () => void handleBackendUpdate(),
-                }
-              : undefined
-          }
+          hasBackendUpdate={Boolean(backendInfo?.updateAvailable)}
+          backendBusy={backendUpdating}
+          onOpenBackend={() => {
+            setBackendError(null);
+            setBackendDialogOpen(true);
+            void refreshBackendInfo();
+          }}
         />
         <main className="tide-main" aria-busy={running}>
           <TideWallpaperControls
@@ -1173,6 +1321,7 @@ export default function App() {
             onPrevious={wallpaper.goPrevious}
             onNext={wallpaper.goNext}
             onTogglePause={wallpaper.togglePaused}
+            onOpenPack={() => setWallpaperDialogOpen(true)}
           />
           <TideRail
             logs={logs}
@@ -1183,8 +1332,6 @@ export default function App() {
             pendingDownload={pendingDownload}
             resumeOpen={resumePromptOpen}
             resumeBusy={resumeBusy}
-            reminder={updateReminder}
-            reminderVisible={updateReminderVisible}
             plan={updatePlan}
             planVisible={updatePlanVisible}
             status={status}
@@ -1202,10 +1349,9 @@ export default function App() {
             onResumeContinue={() => trackToolTask(handleResumeDownload())}
             onResumeLater={() => setResumePromptOpen(false)}
             onResumeDiscard={() => void handleDiscardPendingDownload()}
-            onReminderStart={handleUpdateReminderStart}
-            onReminderLater={handleUpdateReminderLater}
             onPlanInstall={handlePlanInstallRequest}
             onPlanLater={handlePlanLater}
+            onTierClick={() => setTierDialogOpen(true)}
           />
 
           <TideHelm
@@ -1222,6 +1368,18 @@ export default function App() {
             utilityToggleRef={utilityToggleRef}
             chips={utilityOpen ? [] : chips}
             launchMeta={launchMeta}
+            reminder={updateReminder?.available ? updateReminder : null}
+            reminderDismissed={updateReminderDismissed}
+            predownloadDisabled={auxLocked || backendUpdating}
+            gameMissing={
+              api.mode === 'native' &&
+              backendInfo !== null &&
+              backendInfo.installed &&
+              !backendInfo.gameExe
+            }
+            onReminderStart={handleUpdateReminderStart}
+            onReminderLater={handleUpdateReminderLater}
+            onGameDownload={() => setGameDownloadOpen(true)}
             onSelectServer={handleSelectServer}
             onLaunch={handleLaunchSelected}
             onToggleUtility={() => setToolMenuOpen((open) => !open)}
@@ -1298,6 +1456,52 @@ export default function App() {
           busy={false}
           onConfirm={handleApplyConfirm}
           onCancel={handleApplyCancel}
+        />
+      )}
+
+      {backendDialogOpen && (
+        <BackendDialog
+          info={backendInfo}
+          busy={backendUpdating}
+          checking={backendChecking}
+          error={backendError}
+          onCheck={() => void handleBackendCheck()}
+          onUpdate={() => void handleBackendUpdate()}
+          onGithub={() => void handleOpenGithub()}
+          onClose={() => setBackendDialogOpen(false)}
+        />
+      )}
+
+      {tierDialogOpen && (
+        <TierDialog
+          api={api}
+          activeTier={status.tier}
+          busy={packJob === 'tier'}
+          disabled={auxLocked}
+          onClose={() => setTierDialogOpen(false)}
+          onSelect={(tier) => void handleTierSelect(tier)}
+        />
+      )}
+
+      {gameDownloadOpen && (
+        <GameDownloadDialog
+          api={api}
+          defaultServer={selectedServer || (status.ok ? status.server : '')}
+          defaultTier={status.tier || 'sd'}
+          busy={packJob === 'game-download'}
+          onClose={() => setGameDownloadOpen(false)}
+          onConfirm={(server, tier) => void handleGameDownload(server, tier)}
+        />
+      )}
+
+      {wallpaperDialogOpen && (
+        <WallpaperPackDialog
+          pack={wallpaperPack}
+          progress={wallpaperProgress}
+          busy={wallpaperBusy}
+          onClose={() => setWallpaperDialogOpen(false)}
+          onFetch={() => void handleWallpaperFetch()}
+          onRemove={() => void handleWallpaperRemove()}
         />
       )}
 
