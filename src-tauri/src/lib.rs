@@ -107,11 +107,12 @@ async fn pause_download(state: State<'_, AppState>) -> Result<bool, String> {
     blocking(move || download::pause_active(&state)).await
 }
 
-/// Cancel the active non-resumable job (tier switch / game download).
+/// Cancel whatever long-running job is active (download, update, predownload,
+/// resource download, backend update, wallpaper fetch).
 #[tauri::command]
 async fn cancel_job(state: State<'_, AppState>) -> Result<bool, String> {
     let state = state.inner().clone();
-    blocking(move || download::cancel_active(&state)).await
+    blocking(move || download::cancel_active(&state) || wallpaper::cancel_fetch(&state)).await
 }
 
 #[tauri::command]

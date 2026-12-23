@@ -720,6 +720,12 @@ svg use {
   white-space: nowrap;
 }
 
+.download-actions {
+  margin-top: 10px;
+  display: flex;
+  justify-content: flex-end;
+}
+
 /* Resume panel ------------------------------------------------------------ */
 
 .paused-title {

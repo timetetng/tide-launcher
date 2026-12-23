@@ -299,7 +299,7 @@ export interface LauncherApi {
   runTierSwitch(request: TierSwitchRequest): Promise<OperationResult>;
   /** `ww download <server> <tier>`: first-time full client download. */
   runGameDownload(request: GameDownloadRequest): Promise<OperationResult>;
-  /** Stop the active tier switch / game download by killing its child tree. */
+  /** Cancel the active download/update job (kills its child process tree). */
   cancelJob(): Promise<boolean>;
   wallpaperStatus(): Promise<WallpaperPackStatus>;
   wallpaperFetch(): Promise<WallpaperPackStatus>;

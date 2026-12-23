@@ -65,7 +65,8 @@ pub struct OperationResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alert: Option<LaunchAlert>,
     /// Set when the user entered the game and a resumable update download was
-    /// frozen with its progress kept. This is a normal outcome, not an error.
+    /// frozen with its progress kept, or when the person cancelled a resumable
+    /// transfer (progress kept). This is a normal outcome, not an error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused: Option<bool>,
 }
@@ -787,8 +788,10 @@ fn launch_alert(
 }
 
 fn outcome_cancel_message(outcome: &RunOutcome, stall_limit: Duration) -> Option<String> {
-    if outcome.interrupted {
-        Some("任务已取消或窗口已关闭，子进程已停止。".to_string())
+    if outcome.cancelled {
+        Some("任务已取消。".to_string())
+    } else if outcome.interrupted {
+        Some("任务已随窗口关闭而停止。".to_string())
     } else if outcome.stalled {
         Some(format!(
             "ww-manager 在 {} 秒内没有任何进展，已停止等待；它可能被其他工具或网络卡住。",
@@ -1152,6 +1155,7 @@ pub fn launch(app: &AppHandle, state: &AppState, request: LaunchRequest) -> Oper
         Ok(guard) => guard,
         Err(message) => return fail_logged(app, ACTION, message, None, None),
     };
+    state.clear_cancel();
     emit_stage(app, ACTION, "checking", 8);
     emit_log(app, ACTION, "检查游戏环境与 ww-manager…", None);
 
@@ -1346,6 +1350,7 @@ pub fn run_sync(app: &AppHandle, state: &AppState) -> OperationResult {
         Ok(guard) => guard,
         Err(message) => return fail_logged(app, ACTION, message, None, None),
     };
+    state.clear_cancel();
     let cfg = config::load();
     emit_log(app, ACTION, "检查游戏环境与 ww-manager…", None);
     let ww = match require_ww(&cfg) {
@@ -1397,6 +1402,25 @@ pub fn run_sync(app: &AppHandle, state: &AppState) -> OperationResult {
             );
         }
     };
+    if outcome.cancelled {
+        let saved = crate::download::pending_download().is_some();
+        let message = if saved {
+            "已取消校验修复，进度已保留"
+        } else {
+            "已取消校验修复"
+        };
+        emit_log(
+            app,
+            ACTION,
+            if saved {
+                "[提示] 已取消校验修复，进度已保留；稍后可以继续上次的下载。"
+            } else {
+                "[提示] 已取消校验修复；尚未产生可保存的进度。"
+            },
+            Some("warn"),
+        );
+        return OperationResult::paused(ACTION, message, finish_status());
+    }
     if let Some(message) = outcome_cancel_message(&outcome, stall) {
         emit_log(app, ACTION, format!("[失败] {message}"), Some("error"));
         return OperationResult::failure(ACTION, message, Some(-1), finish_status());
@@ -1457,6 +1481,7 @@ pub fn run_incremental(
         Ok(guard) => guard,
         Err(message) => return fail_logged(app, action, message, None, None),
     };
+    state.clear_cancel();
     let cfg = config::load();
     emit_log(app, action, "检查游戏环境与 ww-manager…", None);
     let ww = match require_ww(&cfg) {
@@ -1523,16 +1548,42 @@ pub fn run_incremental(
             );
         }
     };
-    if outcome.paused {
+    if outcome.paused || (outcome.cancelled && !is_apply) {
         let saved = crate::download::pending_download().is_some();
-        let message = if saved { "更新已暂停，进度已保留" } else { "更新已暂停" };
-        let log = if saved {
-            "[提示] 更新已暂停，进度已保留；进入游戏不受影响，稍后可从「增量更新」继续，下次打开也会询问是否续传。"
+        let (message, log) = if outcome.cancelled {
+            if saved {
+                (
+                    "已取消预下载，进度已保留",
+                    "[提示] 已取消预下载，进度已保留；稍后可从「增量更新」继续，下次打开也会询问是否续传。",
+                )
+            } else {
+                (
+                    "已取消预下载",
+                    "[提示] 已取消预下载；尚未产生可保存的下载进度。",
+                )
+            }
+        } else if saved {
+            (
+                "更新已暂停，进度已保留",
+                "[提示] 更新已暂停，进度已保留；进入游戏不受影响，稍后可从「增量更新」继续，下次打开也会询问是否续传。",
+            )
         } else {
-            "[提示] 更新已暂停；尚未产生可保存的下载进度。"
+            (
+                "更新已暂停",
+                "[提示] 更新已暂停；尚未产生可保存的下载进度。",
+            )
         };
         emit_log(app, action, log, Some("warn"));
         return OperationResult::paused(action, message, Some(fast_status(state, None)));
+    }
+    if outcome.cancelled {
+        emit_log(
+            app,
+            action,
+            "[提示] 已取消应用增量更新；部分文件可能已改写，稍后可重新应用或运行一次校验修复。",
+            Some("warn"),
+        );
+        return OperationResult::failure(action, "已取消应用增量更新", Some(-1), finish_status());
     }
     if let Some(message) = outcome_cancel_message(&outcome, stall.unwrap_or_default()) {
         emit_log(app, action, format!("[失败] {message}"), Some("error"));
@@ -1592,6 +1643,7 @@ pub fn resume_download(app: &AppHandle, state: &AppState) -> OperationResult {
         Ok(guard) => guard,
         Err(message) => return fail_logged(app, ACTION, message, None, None),
     };
+    state.clear_cancel();
     let cfg = config::load();
     emit_log(app, ACTION, "正在继续上次未完成的下载…", None);
     let ww = match require_ww(&cfg) {
@@ -1707,6 +1759,25 @@ pub fn resume_download(app: &AppHandle, state: &AppState) -> OperationResult {
             );
         }
     };
+    if outcome.cancelled {
+        let saved = crate::download::pending_download().is_some();
+        let message = if saved {
+            "已取消继续下载，进度已保留"
+        } else {
+            "已取消继续下载"
+        };
+        emit_log(
+            app,
+            log_action,
+            format!("[提示] {message}；稍后可以再次继续。"),
+            Some("warn"),
+        );
+        return OperationResult::paused(
+            log_action,
+            message,
+            Some(fast_status(state, hint_target.as_deref())),
+        );
+    }
     if outcome.paused && resume_kind == "incremental-download" {
         let saved = crate::download::pending_download().is_some();
         let message = if saved { "更新已暂停，进度已保留" } else { "更新已暂停" };
@@ -2015,6 +2086,7 @@ pub fn run_tier_switch(
         Ok(guard) => guard,
         Err(message) => return fail_logged(app, ACTION, message, None, None),
     };
+    state.clear_cancel();
     let cfg = config::load();
     let ww = match require_ww(&cfg) {
         Ok(path) => path.to_path_buf(),
@@ -2066,6 +2138,15 @@ pub fn run_tier_switch(
             )
         }
     };
+    if outcome.cancelled {
+        emit_log(
+            app,
+            ACTION,
+            "[提示] 已取消画质档位切换；已下载的资源会保留。",
+            Some("warn"),
+        );
+        return OperationResult::failure(ACTION, "已取消画质档位切换", Some(-1), finish_status());
+    }
     if let Some(message) = outcome_cancel_message(&outcome, stall) {
         emit_log(app, ACTION, format!("[失败] {message}"), Some("error"));
         return OperationResult::failure(ACTION, message, Some(-1), finish_status());
@@ -2118,6 +2199,7 @@ pub fn run_game_download(
         Ok(guard) => guard,
         Err(message) => return fail_logged(app, ACTION, message, None, None),
     };
+    state.clear_cancel();
     let cfg = config::load();
     let ww = match require_ww(&cfg) {
         Ok(path) => path.to_path_buf(),
@@ -2190,6 +2272,15 @@ pub fn run_game_download(
             )
         }
     };
+    if outcome.cancelled {
+        emit_log(
+            app,
+            ACTION,
+            "[提示] 已取消游戏本体下载；已下载的文件会保留，之后可以重试。",
+            Some("warn"),
+        );
+        return OperationResult::failure(ACTION, "已取消游戏本体下载", Some(-1), finish_status());
+    }
     if let Some(message) = outcome_cancel_message(&outcome, stall) {
         emit_log(app, ACTION, format!("[失败] {message}"), Some("error"));
         return OperationResult::failure(ACTION, message, Some(-1), finish_status());

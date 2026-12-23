@@ -255,7 +255,12 @@ fn download_one(
         .spawn()
         .map_err(|error| format!("无法启动下载程序：{error}"))?;
     let pid = child.id();
-    state.register_child(pid);
+    if !state.register_child(pid) {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = fs::remove_file(&part);
+        return Err("已取消".to_string());
+    }
     let started = Instant::now();
     let exit = loop {
         match child.try_wait() {
@@ -290,6 +295,10 @@ fn download_one(
         thread::sleep(Duration::from_millis(200));
     };
     state.clear_child(pid);
+    if state.is_cancelled() {
+        let _ = fs::remove_file(&part);
+        return Err("已取消".to_string());
+    }
     let status = exit.ok_or_else(|| "无法读取下载进程状态".to_string())?;
     if !status.success() {
         let mut detail = String::new();
@@ -321,10 +330,29 @@ pub fn fetch(app: &AppHandle, state: &AppState) -> Result<WallpaperStatus, Strin
     {
         return Err("官方壁纸包正在下载，请稍候。".to_string());
     }
+    state.clear_cancel();
     let result = fetch_inner(app, state);
+    state.clear_cancel();
     FETCHING.store(false, Ordering::SeqCst);
     result?;
     Ok(status())
+}
+
+/// True while the wallpaper fetcher is running.
+pub fn is_fetching() -> bool {
+    FETCHING.load(Ordering::SeqCst)
+}
+
+/// Stop the running wallpaper fetch (kills the active curl child too).
+pub fn cancel_fetch(state: &AppState) -> bool {
+    if !is_fetching() {
+        return false;
+    }
+    state.request_user_cancel();
+    if let Some(pid) = state.active_pid() {
+        crate::process::terminate_process_tree(pid);
+    }
+    true
 }
 
 fn fetch_inner(app: &AppHandle, state: &AppState) -> Result<WallpaperStatus, String> {
@@ -344,6 +372,10 @@ fn fetch_inner(app: &AppHandle, state: &AppState) -> Result<WallpaperStatus, Str
         None,
     );
     for (index, item) in items.iter().enumerate() {
+        if state.is_cancelled() {
+            emit_log(app, ACTION, "[提示] 已取消拉取官方壁纸包。", Some("warn"));
+            return Err("已取消".to_string());
+        }
         let target = dir.join(&item.file);
         let position = index + 1;
         if is_valid(&target, item) {
@@ -375,8 +407,9 @@ fn fetch_inner(app: &AppHandle, state: &AppState) -> Result<WallpaperStatus, Str
             position,
             count,
         ) {
-            if error == "已取消" {
-                return Err(error);
+            if error == "已取消" || state.is_cancelled() {
+                emit_log(app, ACTION, "[提示] 已取消拉取官方壁纸包。", Some("warn"));
+                return Err("已取消".to_string());
             }
             emit_log(
                 app,

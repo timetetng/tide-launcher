@@ -338,6 +338,7 @@ interface TideRailProps {
   onPlanInstall: () => void;
   onPlanLater: () => void;
   onTierClick: () => void;
+  onCancelDownload: () => void;
 }
 
 export function TideRail({
@@ -369,13 +370,14 @@ export function TideRail({
   onPlanInstall,
   onPlanLater,
   onTierClick,
+  onCancelDownload,
 }: TideRailProps) {
   const showResume = pendingDownload !== null && resumeOpen;
   const showReady = plan !== null && plan.available && plan.ready && planVisible;
   return (
     <section className="tide-rail" aria-label="当前航行信息">
       {download ? (
-        <TideDownloadPanel progress={download} />
+        <TideDownloadPanel progress={download} onCancel={onCancelDownload} />
       ) : showResume && pendingDownload ? (
         <TideResumePanel
           pending={pendingDownload}
