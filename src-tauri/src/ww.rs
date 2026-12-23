@@ -788,7 +788,7 @@ fn launch_alert(
 
 fn outcome_cancel_message(outcome: &RunOutcome, stall_limit: Duration) -> Option<String> {
     if outcome.interrupted {
-        Some("任务已随窗口关闭而停止。".to_string())
+        Some("任务已取消或窗口已关闭，子进程已停止。".to_string())
     } else if outcome.stalled {
         Some(format!(
             "ww-manager 在 {} 秒内没有任何进展，已停止等待；它可能被其他工具或网络卡住。",

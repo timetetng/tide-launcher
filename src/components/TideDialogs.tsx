@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type {
   BackendInfo,
+  DownloadProgress,
   LauncherApi,
   ServerId,
   TierRow,
@@ -40,6 +41,42 @@ function errorText(error: unknown): string {
   if (typeof error === 'string') return error;
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+/** Live transfer read-out shown inside the long-running job dialogs. */
+function TransferProgressPanel({
+  progress,
+  fallback,
+}: {
+  progress: DownloadProgress | null;
+  fallback: string;
+}) {
+  const percent = progress ? Math.max(0, Math.min(100, progress.percent)) : 0;
+  const parts: string[] = [];
+  if (progress) {
+    parts.push(`${percent.toFixed(1)}%`);
+    if (progress.totalBytes > 0) {
+      parts.push(`${formatBytes(progress.completedBytes)} / ${formatBytes(progress.totalBytes)}`);
+    }
+    if (progress.speedBps > 0) parts.push(`${formatBytes(progress.speedBps)}/s`);
+    if (progress.file) parts.push(progress.file);
+  }
+  return (
+    <div className="tide-pack-progress" role="status" aria-live="polite">
+      <div
+        className="tide-pack-progress__bar"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(percent)}
+      >
+        <span style={{ width: `${percent}%` }} />
+      </div>
+      <p className="tide-pack-progress__text">
+        {progress ? parts.join(' · ') : fallback}
+      </p>
+    </div>
+  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -244,11 +281,22 @@ export interface TierDialogProps {
   activeTier: string;
   busy: boolean;
   disabled: boolean;
+  progress: DownloadProgress | null;
   onClose: () => void;
   onSelect: (tier: string) => void;
+  onCancel: () => void;
 }
 
-export function TierDialog({ api, activeTier, busy, disabled, onClose, onSelect }: TierDialogProps) {
+export function TierDialog({
+  api,
+  activeTier,
+  busy,
+  disabled,
+  progress,
+  onClose,
+  onSelect,
+  onCancel,
+}: TierDialogProps) {
   const [status, setStatus] = useState<TierStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -276,14 +324,22 @@ export function TierDialog({ api, activeTier, busy, disabled, onClose, onSelect 
       heading="画质档位"
       subtitle="切到已安装档位或下载新档位（ww resource）；下载会写入游戏目录，可能需要较长时间。"
       icon={<Download size={18} strokeWidth={1.8} />}
-      locked={busy}
       onClose={onClose}
       footer={
         <>
           <span className="dialog-footnote">
-            {status?.gameDir ? `游戏目录：${status.gameDir}` : '未读取到游戏目录'}
+            {busy
+              ? '任务在后台运行，关闭这个面板不会中断下载。'
+              : status?.gameDir
+                ? `游戏目录：${status.gameDir}`
+                : '未读取到游戏目录'}
           </span>
           <div className="dialog-actions">
+            {busy && (
+              <button type="button" className="button button--outline" onClick={onCancel}>
+                取消任务
+              </button>
+            )}
             <button
               type="button"
               className="button button--outline"
@@ -293,13 +349,19 @@ export function TierDialog({ api, activeTier, busy, disabled, onClose, onSelect 
               <RefreshCw size={14} className={loading ? 'spin' : undefined} aria-hidden="true" />
               刷新
             </button>
-            <button type="button" className="button button--outline" disabled={busy} onClick={onClose}>
+            <button type="button" className="button button--outline" onClick={onClose}>
               关闭
             </button>
           </div>
         </>
       }
     >
+      {busy && (
+        <TransferProgressPanel
+          progress={progress}
+          fallback="正在准备画质档位任务，等待 ww-manager 返回进度…"
+        />
+      )}
       {loading && rows.length === 0 && (
         <p className="tide-pack-note">正在读取画质档位…</p>
       )}
@@ -357,8 +419,10 @@ export interface GameDownloadDialogProps {
   defaultServer: ServerId | '';
   defaultTier: string;
   busy: boolean;
+  progress: DownloadProgress | null;
   onClose: () => void;
   onConfirm: (server: ServerId, tier: string) => void;
+  onCancel: () => void;
 }
 
 export function GameDownloadDialog({
@@ -366,8 +430,10 @@ export function GameDownloadDialog({
   defaultServer,
   defaultTier,
   busy,
+  progress,
   onClose,
   onConfirm,
+  onCancel,
 }: GameDownloadDialogProps) {
   const [server, setServer] = useState<ServerId>(defaultServer || 'cn');
   const [tier, setTier] = useState(defaultTier || 'sd');
@@ -392,14 +458,20 @@ export function GameDownloadDialog({
       heading="下载游戏本体"
       subtitle="会调用 ww download 把完整客户端下载到游戏目录；需要稳定网络和足够磁盘空间。"
       icon={<Download size={18} strokeWidth={1.8} />}
-      locked={busy}
       onClose={onClose}
       footer={
         <>
-          <span className="dialog-footnote">首次下载耗时较长，可先下载后继续其他操作。</span>
+          <span className="dialog-footnote">
+            {busy ? '任务在后台运行，关闭这个面板不会中断下载。' : '首次下载耗时较长，可先下载后继续其他操作。'}
+          </span>
           <div className="dialog-actions">
-            <button type="button" className="button button--outline" disabled={busy} onClick={onClose}>
-              取消
+            {busy && (
+              <button type="button" className="button button--outline" onClick={onCancel}>
+                取消任务
+              </button>
+            )}
+            <button type="button" className="button button--outline" onClick={onClose}>
+              {busy ? '关闭' : '取消'}
             </button>
             <button
               type="button"
@@ -418,6 +490,12 @@ export function GameDownloadDialog({
         </>
       }
     >
+      {busy && (
+        <TransferProgressPanel
+          progress={progress}
+          fallback="正在下载游戏本体，等待 ww-manager 返回进度…"
+        />
+      )}
       <fieldset className="tide-pack-fieldset" disabled={busy}>
         <legend>服务器</legend>
         <div className="tide-pack-options">

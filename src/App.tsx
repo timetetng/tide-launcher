@@ -923,6 +923,16 @@ export default function App() {
     }
   };
 
+  const handleCancelPackJob = async () => {
+    if (!packJobActive) return;
+    try {
+      const ok = await api.cancelJob();
+      if (!ok) notify('当前没有正在运行的任务', 'error');
+    } catch (error) {
+      notify(`取消失败：${errorText(error)}`, 'error');
+    }
+  };
+
   const handleTierSelect = async (tier: string) => {
     if (packJobActive || operationActiveRef.current) return;
     setPackJob('tier');
@@ -940,6 +950,7 @@ export default function App() {
       notify(`切换画质档位失败：${errorText(error)}`, 'error');
     } finally {
       setPackJob(null);
+      clearDownloadIfOwned();
       void refreshUpdateReminder();
       void refreshUpdatePlan();
     }
@@ -964,6 +975,7 @@ export default function App() {
       notify(`下载游戏失败：${errorText(error)}`, 'error');
     } finally {
       setPackJob(null);
+      clearDownloadIfOwned();
     }
   };
 
@@ -1478,8 +1490,10 @@ export default function App() {
           activeTier={status.tier}
           busy={packJob === 'tier'}
           disabled={auxLocked}
+          progress={download?.action === 'resource-tier' ? download : null}
           onClose={() => setTierDialogOpen(false)}
           onSelect={(tier) => void handleTierSelect(tier)}
+          onCancel={() => void handleCancelPackJob()}
         />
       )}
 
@@ -1489,8 +1503,10 @@ export default function App() {
           defaultServer={selectedServer || (status.ok ? status.server : '')}
           defaultTier={status.tier || 'sd'}
           busy={packJob === 'game-download'}
+          progress={download?.action === 'game-download' ? download : null}
           onClose={() => setGameDownloadOpen(false)}
           onConfirm={(server, tier) => void handleGameDownload(server, tier)}
+          onCancel={() => void handleCancelPackJob()}
         />
       )}
 
