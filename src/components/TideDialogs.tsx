@@ -8,6 +8,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import type {
+  BackgroundRotationMode,
+  BackgroundSource,
+  BackgroundStatus,
   BackendInfo,
   DownloadProgress,
   LauncherApi,
@@ -556,7 +559,24 @@ export interface WallpaperPackDialogProps {
   onFetch: () => void;
   onCancel: () => void;
   onRemove: () => void;
+  background: BackgroundStatus | null;
+  backgroundBusy: boolean;
+  onBackgroundSource: (source: BackgroundSource) => void;
+  onPickBackgroundDir: () => void;
+  onPickBackgroundFile: () => void;
+  onClearCustomBackground: () => void;
+  onBackgroundRotation: (mode: BackgroundRotationMode, intervalSeconds: number) => void;
 }
+
+const ROTATION_MODES: Array<{
+  id: BackgroundRotationMode;
+  label: string;
+  hint: string;
+}> = [
+  { id: 'interval', label: '按间隔轮播', hint: '每隔设定的时间自动切下一张' },
+  { id: 'random', label: '每次打开随机', hint: '每次启动随机挑一张，之后不自动切换' },
+  { id: 'fixed', label: '固定当前', hint: '不自动切换；手动翻页后会记住新的这张' },
+];
 
 export function WallpaperPackDialog({
   pack,
@@ -566,17 +586,59 @@ export function WallpaperPackDialog({
   onFetch,
   onCancel,
   onRemove,
+  background,
+  backgroundBusy,
+  onBackgroundSource,
+  onPickBackgroundDir,
+  onPickBackgroundFile,
+  onClearCustomBackground,
+  onBackgroundRotation,
 }: WallpaperPackDialogProps) {
   const installed = pack?.installedCount ?? 0;
   const total = pack?.totalCount ?? 0;
   const remaining = total - installed;
   const fetching = busy || Boolean(pack?.busy);
   const percent = progress ? Math.max(0, Math.min(100, progress.percent)) : 0;
+  const bgSettings = background?.settings ?? null;
+  const bgImages = background?.images ?? [];
+  const bgSource = bgSettings?.source ?? 'official';
+  const bgMode = bgSettings?.rotationMode ?? 'interval';
+  const bgCustomKind = bgSettings?.customKind ?? null;
+  const bgCustomPath = bgSettings?.customPath ?? null;
+  const bgInterval = bgSettings?.intervalSeconds ?? 15;
+  const [intervalDraft, setIntervalDraft] = useState(() =>
+    bgInterval >= 60 && bgInterval % 60 === 0 ? String(bgInterval / 60) : String(bgInterval),
+  );
+  const [intervalUnit, setIntervalUnit] = useState<'seconds' | 'minutes'>(() =>
+    bgInterval >= 60 && bgInterval % 60 === 0 ? 'minutes' : 'seconds',
+  );
+  useEffect(() => {
+    const minutes = bgInterval >= 60 && bgInterval % 60 === 0;
+    setIntervalUnit(minutes ? 'minutes' : 'seconds');
+    setIntervalDraft(String(minutes ? bgInterval / 60 : bgInterval));
+  }, [bgInterval]);
+  const commitInterval = () => {
+    const value = Number(intervalDraft.trim());
+    if (!Number.isFinite(value) || value <= 0) {
+      const minutes = bgInterval >= 60 && bgInterval % 60 === 0;
+      setIntervalDraft(String(minutes ? bgInterval / 60 : bgInterval));
+      return;
+    }
+    const seconds = Math.round(intervalUnit === 'minutes' ? value * 60 : value);
+    const clamped = Math.min(86_400, Math.max(1, seconds));
+    onBackgroundRotation('interval', clamped);
+  };
+  const switchUnit = (unit: 'seconds' | 'minutes') => {
+    setIntervalUnit(unit);
+    setIntervalDraft(
+      String(unit === 'minutes' ? Math.max(1, Math.round(bgInterval / 60)) : bgInterval),
+    );
+  };
   return (
     <DialogShell
       id="wallpaper-pack-dialog"
-      heading="官方壁纸包"
-      subtitle="把官方壁纸下载到启动器自己的目录，下载完成后会立刻替换轮播壁纸。"
+      heading="壁纸与背景"
+      subtitle="拉取官方壁纸包，或把本地目录/单张图片直接设为背景；背景来源与轮播节奏都在这里调整。"
       icon={<Download size={18} strokeWidth={1.8} />}
       locked={busy}
       onClose={onClose}
@@ -649,6 +711,98 @@ export function WallpaperPackDialog({
           </div>
         )}
       </dl>
+      <fieldset className="tide-pack-fieldset tide-bg-settings" disabled={busy || backgroundBusy}>
+        <legend>背景来源与轮播</legend>
+        <div className="tide-bg-source" role="group" aria-label="背景来源">
+          <button
+            type="button"
+            className={`button ${bgSource === 'official' ? 'button--primary' : 'button--outline'}`}
+            aria-pressed={bgSource === 'official'}
+            onClick={() => onBackgroundSource('official')}
+          >
+            官方壁纸包
+          </button>
+          <button
+            type="button"
+            className={`button ${bgSource === 'custom' ? 'button--primary' : 'button--outline'}`}
+            aria-pressed={bgSource === 'custom'}
+            disabled={!bgCustomKind}
+            title={bgCustomKind ? undefined : '先选择本地目录或单张图片'}
+            onClick={() => onBackgroundSource('custom')}
+          >
+            自定义本地图片
+          </button>
+        </div>
+        <p className="tide-bg-summary">
+          {bgCustomPath
+            ? bgSource === 'custom'
+              ? `正在使用自定义背景：${bgCustomKind === 'directory' ? '目录' : '单张'} · ${bgImages.length} 张`
+              : `自定义背景已保存（${bgCustomKind === 'directory' ? '目录' : '单张'} · ${bgImages.length} 张），当前使用官方壁纸包。`
+            : '还没有自定义背景；只读取所选目录第一层的 jpg / jpeg / png / webp / gif / bmp 图片，不改动原文件。'}
+        </p>
+        {bgCustomPath && <p className="tide-pack-path tide-bg-path">{bgCustomPath}</p>}
+        <div className="tide-bg-actions">
+          <button type="button" className="button button--outline" onClick={onPickBackgroundDir}>
+            选择本地目录
+          </button>
+          <button type="button" className="button button--outline" onClick={onPickBackgroundFile}>
+            选择单张图片
+          </button>
+          {bgCustomPath && (
+            <button type="button" className="button button--outline" onClick={onClearCustomBackground}>
+              清除自定义
+            </button>
+          )}
+        </div>
+        <div className="tide-pack-options tide-bg-modes" role="radiogroup" aria-label="轮播方式">
+          {ROTATION_MODES.map((item) => (
+            <label
+              key={item.id}
+              className={`tide-pack-option${bgMode === item.id ? ' is-selected' : ''}`}
+              title={item.hint}
+            >
+              <input
+                type="radio"
+                name="background-rotation-mode"
+                value={item.id}
+                checked={bgMode === item.id}
+                onChange={() => onBackgroundRotation(item.id, bgInterval)}
+              />
+              <span>
+                {item.label}
+                <small className="tide-bg-mode-hint">{item.hint}</small>
+              </span>
+            </label>
+          ))}
+        </div>
+        {bgMode === 'interval' && (
+          <div className="tide-bg-interval">
+            <span>每隔</span>
+            <input
+              type="number"
+              min={1}
+              step={1}
+              inputMode="numeric"
+              aria-label="轮播间隔"
+              value={intervalDraft}
+              onChange={(event) => setIntervalDraft(event.target.value)}
+              onBlur={commitInterval}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') commitInterval();
+              }}
+            />
+            <select
+              aria-label="轮播间隔单位"
+              value={intervalUnit}
+              onChange={(event) => switchUnit(event.target.value as 'seconds' | 'minutes')}
+            >
+              <option value="seconds">秒</option>
+              <option value="minutes">分钟</option>
+            </select>
+            <span>切换一张</span>
+          </div>
+        )}
+      </fieldset>
       {fetching && (
         <div className="tide-pack-progress" role="status" aria-live="polite">
           <div className="tide-pack-progress__bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}>

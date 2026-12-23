@@ -305,6 +305,17 @@ export interface LauncherApi {
   wallpaperFetch(): Promise<WallpaperPackStatus>;
   wallpaperRemove(): Promise<WallpaperPackStatus>;
   listenWallpaperEvents(listener: WallpaperEventListener): Promise<() => void>;
+  backgroundStatus(): Promise<BackgroundStatus>;
+  pickBackgroundDir(): Promise<BackgroundStatus | null>;
+  pickBackgroundFile(): Promise<BackgroundStatus | null>;
+  clearCustomBackground(): Promise<BackgroundStatus>;
+  setBackgroundSource(source: BackgroundSource): Promise<BackgroundStatus>;
+  setBackgroundRotation(
+    mode: BackgroundRotationMode,
+    intervalSeconds: number,
+  ): Promise<BackgroundStatus>;
+  setFixedBackground(key: string): Promise<void>;
+  customBackgroundTheme(path: string): Promise<WallpaperTheme>;
 }
 
 /** One quality tier as reported by ww-manager's `ww resource` menu data. */
@@ -378,6 +389,31 @@ export interface WallpaperProgress {
   completedBytes: number;
   totalBytes: number;
   percent: number;
+}
+
+export type BackgroundSource = 'official' | 'custom';
+export type BackgroundCustomKind = 'directory' | 'file';
+export type BackgroundRotationMode = 'interval' | 'random' | 'fixed';
+
+/** Launcher-side custom background settings (persisted as background.json). */
+export interface BackgroundSettings {
+  source: BackgroundSource;
+  customKind: BackgroundCustomKind | null;
+  customPath: string | null;
+  rotationMode: BackgroundRotationMode;
+  intervalSeconds: number;
+  fixedKey: string | null;
+}
+
+export interface BackgroundImage {
+  path: string;
+  name: string;
+  size: number;
+}
+
+export interface BackgroundStatus {
+  settings: BackgroundSettings;
+  images: BackgroundImage[];
 }
 
 export type WallpaperEventListener = (progress: WallpaperProgress) => void;

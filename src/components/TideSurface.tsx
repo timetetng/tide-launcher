@@ -76,6 +76,7 @@ interface WallpaperControlsProps {
   position: number;
   total: number;
   paused: boolean;
+  mode?: 'interval' | 'random' | 'fixed';
   onPrevious: () => void;
   onNext: () => void;
   onTogglePause: () => void;
@@ -87,6 +88,7 @@ export function TideWallpaperControls({
   position,
   total,
   paused,
+  mode = 'interval',
   onPrevious,
   onNext,
   onTogglePause,
@@ -114,27 +116,29 @@ export function TideWallpaperControls({
       <span className="tide-wallpaper-bar__count" aria-label={`第 ${position} 张，共 ${total} 张`}>
         {String(position).padStart(2, '0')} / {total}
       </span>
-      <button
-        type="button"
-        className="tide-wallpaper-button"
-        data-wallpaper-action="toggle"
-        aria-label={paused ? '继续壁纸轮播' : '暂停壁纸轮播'}
-        aria-pressed={paused}
-        title={paused ? '继续壁纸轮播' : '暂停壁纸轮播'}
-        onClick={onTogglePause}
-      >
-        {paused ? (
-          <Play size={14} strokeWidth={2} aria-hidden="true" />
-        ) : (
-          <Pause size={14} strokeWidth={2} aria-hidden="true" />
-        )}
-      </button>
+      {mode === 'interval' && (
+        <button
+          type="button"
+          className="tide-wallpaper-button"
+          data-wallpaper-action="toggle"
+          aria-label={paused ? '继续壁纸轮播' : '暂停壁纸轮播'}
+          aria-pressed={paused}
+          title={paused ? '继续壁纸轮播' : '暂停壁纸轮播'}
+          onClick={onTogglePause}
+        >
+          {paused ? (
+            <Play size={14} strokeWidth={2} aria-hidden="true" />
+          ) : (
+            <Pause size={14} strokeWidth={2} aria-hidden="true" />
+          )}
+        </button>
+      )}
       <button
         type="button"
         className="tide-wallpaper-button"
         data-wallpaper-action="pack"
-        aria-label="拉取与管理官方壁纸包"
-        title="拉取与管理官方壁纸包"
+        aria-label="壁纸与背景设置"
+        title="壁纸与背景设置"
         onClick={onOpenPack}
       >
         <Download size={14} strokeWidth={1.9} aria-hidden="true" />

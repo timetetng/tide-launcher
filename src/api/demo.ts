@@ -1,8 +1,14 @@
 import { CACHE_OPTIONS, SERVERS, serverById } from '../data/mock';
 import type { WallpaperTheme } from '../data/wallpaperTypes';
 import wallpaperCatalog from '../../scripts/wallpaper-pack.catalog.json';
+import nightTide from '../assets/default/night-tide.svg';
+import jadeTide from '../assets/default/jade-tide.svg';
+import amberAfterglow from '../assets/default/amber-afterglow.svg';
 import type {
   ActionResult,
+  BackgroundImage,
+  BackgroundSettings,
+  BackgroundStatus,
   BackendInfo,
   CacheMode,
   CacheModeResult,
@@ -363,6 +369,25 @@ export function createDemoApi(): LauncherApi {
 
   let wallpaperFetched = 0;
   let wallpaperFetching = false;
+
+  const demoCustomImages: BackgroundImage[] = [
+    { path: nightTide, name: '夜潮.jpg', size: 6778 },
+    { path: jadeTide, name: '翠潮.jpg', size: 6246 },
+    { path: amberAfterglow, name: '琥珀.jpg', size: 7300 },
+  ];
+  let demoBackground: BackgroundSettings = {
+    source: 'official',
+    customKind: null,
+    customPath: null,
+    rotationMode: 'interval',
+    intervalSeconds: 15,
+    fixedKey: null,
+  };
+  let demoBackgroundImages: BackgroundImage[] = [];
+  const demoBackgroundStatus = (): BackgroundStatus => ({
+    settings: clone(demoBackground),
+    images: clone(demoBackgroundImages),
+  });
   const wallpaperListeners = new Set<WallpaperEventListener>();
   const wallpaperCatalogItems = wallpaperCatalog as unknown as Array<
     Omit<WallpaperPackItem, 'path' | 'installed'>
@@ -501,6 +526,65 @@ export function createDemoApi(): LauncherApi {
       await wait(120);
       wallpaperFetched = 0;
       return demoWallpaperStatus();
+    },
+    async backgroundStatus(): Promise<BackgroundStatus> {
+      await wait(50);
+      return demoBackgroundStatus();
+    },
+    async pickBackgroundDir(): Promise<BackgroundStatus | null> {
+      await wait(120);
+      demoBackgroundImages = clone(demoCustomImages);
+      demoBackground = {
+        ...demoBackground,
+        source: 'custom',
+        customKind: 'directory',
+        customPath: 'C:\\Users\\preview\\Pictures\\Wallpapers',
+        fixedKey: null,
+      };
+      return demoBackgroundStatus();
+    },
+    async pickBackgroundFile(): Promise<BackgroundStatus | null> {
+      await wait(120);
+      demoBackgroundImages = [clone(demoCustomImages[0])];
+      demoBackground = {
+        ...demoBackground,
+        source: 'custom',
+        customKind: 'file',
+        customPath: demoCustomImages[0].path,
+        fixedKey: null,
+      };
+      return demoBackgroundStatus();
+    },
+    async clearCustomBackground(): Promise<BackgroundStatus> {
+      await wait(80);
+      demoBackgroundImages = [];
+      demoBackground = {
+        ...demoBackground,
+        source: 'official',
+        customKind: null,
+        customPath: null,
+        fixedKey: null,
+      };
+      return demoBackgroundStatus();
+    },
+    async setBackgroundSource(source): Promise<BackgroundStatus> {
+      await wait(60);
+      demoBackground = { ...demoBackground, source };
+      return demoBackgroundStatus();
+    },
+    async setBackgroundRotation(mode, intervalSeconds): Promise<BackgroundStatus> {
+      await wait(60);
+      const clamped = Math.min(86400, Math.max(1, Math.round(intervalSeconds)));
+      demoBackground = { ...demoBackground, rotationMode: mode, intervalSeconds: clamped };
+      return demoBackgroundStatus();
+    },
+    async setFixedBackground(key: string): Promise<void> {
+      await wait(40);
+      demoBackground = { ...demoBackground, fixedKey: key };
+    },
+    async customBackgroundTheme(): Promise<WallpaperTheme> {
+      await wait(30);
+      return clone(wallpaperCatalogItems[0].theme);
     },
     async getStatus() {
       await wait(160);

@@ -3,6 +3,9 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { createDemoApi, isTauriRuntime } from './api/demo';
 import { createTauriApi } from './api/tauri';
 import type {
+  BackgroundRotationMode,
+  BackgroundSource,
+  BackgroundStatus,
   BackendInfo,
   CacheMode,
   DownloadProgress,
@@ -23,8 +26,9 @@ import type {
 } from './api/types';
 import { serverById } from './data/mock';
 import { WALLPAPERS, type WallpaperAsset } from './data/wallpapers';
+import type { WallpaperTheme } from './data/wallpaperTypes';
 import { useWallpaperRotation } from './hooks/useWallpaperRotation';
-import { packWallpapers } from './lib/wallpaperPack';
+import { customWallpapers, packWallpapers } from './lib/wallpaperPack';
 import { wallpaperStyle } from './lib/tideWallpapers';
 import type {
   ActivityStatus,
@@ -123,8 +127,10 @@ export default function App() {
     () => (isTauriRuntime() ? createTauriApi() : createDemoApi()),
     [],
   );
-  const [wallpapers, setWallpapers] = useState<WallpaperAsset[]>(WALLPAPERS);
-  const wallpaper = useWallpaperRotation(wallpapers);
+  const [officialWallpapers, setOfficialWallpapers] = useState<WallpaperAsset[]>(WALLPAPERS);
+  const [bgStatus, setBgStatus] = useState<BackgroundStatus | null>(null);
+  const [customThemes, setCustomThemes] = useState<Record<string, WallpaperTheme>>({});
+  const [backgroundBusy, setBackgroundBusy] = useState(false);
 
   const [status, setStatus] = useState<StatusInfo>(EMPTY_STATUS);
   const [statusPhase, setStatusPhase] = useState<ConnectionState>('loading');
@@ -172,6 +178,38 @@ export default function App() {
   const [wallpaperBusy, setWallpaperBusy] = useState(false);
   const [wallpaperPack, setWallpaperPack] = useState<WallpaperPackStatus | null>(null);
   const [wallpaperProgress, setWallpaperProgress] = useState<WallpaperProgress | null>(null);
+
+  const bgSettings = bgStatus?.settings ?? null;
+  const customImageList = bgStatus?.images ?? [];
+  const customImageKey = customImageList.map((image) => image.path).join('\n');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const customPool = useMemo(() => customWallpapers(customImageList, WALLPAPERS[0].theme), [customImageKey]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const customPaths = useMemo(() => new Set(customImageList.map((image) => image.path)), [customImageKey]);
+  const wallpaperPool = useMemo(
+    () =>
+      bgSettings?.source === 'custom' && customPool.length > 0 ? customPool : officialWallpapers,
+    [bgSettings?.source, customPool, officialWallpapers],
+  );
+  const wallpaper = useWallpaperRotation(wallpaperPool, {
+    mode: bgSettings?.rotationMode ?? 'interval',
+    intervalMs: (bgSettings?.intervalSeconds ?? 15) * 1000,
+    fixedKey: bgSettings?.fixedKey ?? null,
+    onFixedKey: (key) => {
+      void api.setFixedBackground(key).catch(() => {});
+      setBgStatus((previous) =>
+        previous && previous.settings.fixedKey !== key
+          ? { ...previous, settings: { ...previous.settings, fixedKey: key } }
+          : previous,
+      );
+    },
+  });
+  const themeTriedRef = useRef<Set<string>>(new Set());
+  const displayWallpaper = useMemo(() => {
+    if (bgSettings?.source !== 'custom') return wallpaper.current;
+    const theme = customThemes[wallpaper.current.id];
+    return theme ? { ...wallpaper.current, theme } : wallpaper.current;
+  }, [wallpaper.current, bgSettings?.source, customThemes]);
 
   const runLock = useRef(false);
   const launchLock = useRef(false);
@@ -436,7 +474,7 @@ export default function App() {
         setWallpaperPack(next);
         if (api.mode === 'native') {
           const assets = packWallpapers(next.items);
-          setWallpapers(assets.length > 0 ? assets : WALLPAPERS);
+          setOfficialWallpapers(assets.length > 0 ? assets : WALLPAPERS);
         }
       })
       .catch(() => {});
@@ -455,6 +493,40 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
+
+  // Custom local background: load saved settings and chosen images once.
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .backgroundStatus()
+      .then((next) => {
+        if (!cancelled) setBgStatus(next);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  // Derive a palette for the current custom image on demand.
+  useEffect(() => {
+    if (bgSettings?.source !== 'custom') return;
+    const id = wallpaper.current.id;
+    if (!customPaths.has(id)) return;
+    if (customThemes[id] || themeTriedRef.current.has(id)) return;
+    themeTriedRef.current.add(id);
+    let cancelled = false;
+    void api
+      .customBackgroundTheme(id)
+      .then((theme) => {
+        if (cancelled) return;
+        setCustomThemes((previous) => (previous[id] ? previous : { ...previous, [id]: theme }));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [api, bgSettings?.source, wallpaper.current.id, customPaths, customThemes]);
 
   // Connect to the real host (or the browser-only demo adapter) on mount.
   useEffect(() => {
@@ -893,7 +965,75 @@ export default function App() {
     setWallpaperPack(next);
     if (api.mode === 'native') {
       const assets = packWallpapers(next.items);
-      setWallpapers(assets.length > 0 ? assets : WALLPAPERS);
+      setOfficialWallpapers(assets.length > 0 ? assets : WALLPAPERS);
+    }
+  };
+
+  const applyBackgroundStatus = (next: BackgroundStatus) => {
+    setBgStatus(next);
+    setCustomThemes({});
+    themeTriedRef.current.clear();
+  };
+
+  const handleBackgroundSource = async (source: BackgroundSource) => {
+    try {
+      applyBackgroundStatus(await api.setBackgroundSource(source));
+    } catch (error) {
+      notify(`切换背景来源失败：${errorText(error)}`, 'error');
+    }
+  };
+
+  const handlePickBackgroundDir = async () => {
+    if (backgroundBusy) return;
+    setBackgroundBusy(true);
+    try {
+      const next = await api.pickBackgroundDir();
+      if (!next) return;
+      applyBackgroundStatus(next);
+      notify(`已选择自定义目录（${next.images.length} 张图片）`, 'success');
+    } catch (error) {
+      notify(`选择自定义背景目录失败：${errorText(error)}`, 'error');
+    } finally {
+      setBackgroundBusy(false);
+    }
+  };
+
+  const handlePickBackgroundFile = async () => {
+    if (backgroundBusy) return;
+    setBackgroundBusy(true);
+    try {
+      const next = await api.pickBackgroundFile();
+      if (!next) return;
+      applyBackgroundStatus(next);
+      notify(`已选择自定义背景图片${next.images[0] ? `：${next.images[0].name}` : ''}`, 'success');
+    } catch (error) {
+      notify(`选择自定义背景图片失败：${errorText(error)}`, 'error');
+    } finally {
+      setBackgroundBusy(false);
+    }
+  };
+
+  const handleClearCustomBackground = async () => {
+    if (backgroundBusy) return;
+    setBackgroundBusy(true);
+    try {
+      applyBackgroundStatus(await api.clearCustomBackground());
+      notify('已清除自定义背景', 'success');
+    } catch (error) {
+      notify(`清除自定义背景失败：${errorText(error)}`, 'error');
+    } finally {
+      setBackgroundBusy(false);
+    }
+  };
+
+  const handleBackgroundRotation = async (
+    mode: BackgroundRotationMode,
+    intervalSeconds: number,
+  ) => {
+    try {
+      setBgStatus(await api.setBackgroundRotation(mode, intervalSeconds));
+    } catch (error) {
+      notify(`更新轮播设置失败：${errorText(error)}`, 'error');
     }
   };
 
@@ -1321,7 +1461,7 @@ export default function App() {
   return (
     <div
       className="tide-root"
-      style={wallpaperStyle(wallpaper.current.theme)}
+      style={wallpaperStyle(displayWallpaper.theme)}
       data-wallpaper-id={wallpaper.current.id}
       data-wallpaper-position={wallpaper.position}
       data-wallpaper-paused={wallpaper.paused ? 'true' : 'false'}
@@ -1329,7 +1469,7 @@ export default function App() {
     >
       <div className="tide-stage">
         <FullBleedBackdrop
-          current={wallpaper.current}
+          current={displayWallpaper}
           previous={wallpaper.previous}
           transitionKey={wallpaper.transitionKey}
         />
@@ -1349,10 +1489,11 @@ export default function App() {
         />
         <main className="tide-main" aria-busy={running}>
           <TideWallpaperControls
-            current={wallpaper.current}
+            current={displayWallpaper}
             position={wallpaper.position}
             total={wallpaper.total}
             paused={wallpaper.paused}
+            mode={bgSettings?.rotationMode ?? 'interval'}
             onPrevious={wallpaper.goPrevious}
             onNext={wallpaper.goNext}
             onTogglePause={wallpaper.togglePaused}
@@ -1544,6 +1685,13 @@ export default function App() {
           onFetch={() => void handleWallpaperFetch()}
           onCancel={() => void handleCancelJob()}
           onRemove={() => void handleWallpaperRemove()}
+          background={bgStatus}
+          backgroundBusy={backgroundBusy}
+          onBackgroundSource={(source) => void handleBackgroundSource(source)}
+          onPickBackgroundDir={() => void handlePickBackgroundDir()}
+          onPickBackgroundFile={() => void handlePickBackgroundFile()}
+          onClearCustomBackground={() => void handleClearCustomBackground()}
+          onBackgroundRotation={(mode, seconds) => void handleBackgroundRotation(mode, seconds)}
         />
       )}
 

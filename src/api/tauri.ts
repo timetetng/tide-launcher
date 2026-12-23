@@ -1,7 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import type { WallpaperTheme } from '../data/wallpaperTypes';
 import type {
   ActionResult,
+  BackgroundRotationMode,
+  BackgroundSource,
+  BackgroundStatus,
   BackendInfo,
   CacheMode,
   CacheModeResult,
@@ -153,6 +157,33 @@ export function createTauriApi(): LauncherApi {
     },
     wallpaperRemove() {
       return invoke<WallpaperPackStatus>('wallpaper_remove');
+    },
+    backgroundStatus() {
+      return invoke<BackgroundStatus>('background_status');
+    },
+    pickBackgroundDir() {
+      return invoke<BackgroundStatus | null>('pick_background_dir');
+    },
+    pickBackgroundFile() {
+      return invoke<BackgroundStatus | null>('pick_background_file');
+    },
+    clearCustomBackground() {
+      return invoke<BackgroundStatus>('clear_custom_background');
+    },
+    setBackgroundSource(source: BackgroundSource) {
+      return invoke<BackgroundStatus>('set_background_source', { source });
+    },
+    setBackgroundRotation(mode: BackgroundRotationMode, intervalSeconds: number) {
+      return invoke<BackgroundStatus>('set_background_rotation', {
+        mode,
+        intervalSeconds,
+      });
+    },
+    setFixedBackground(key: string) {
+      return invoke<void>('set_fixed_background', { key });
+    },
+    customBackgroundTheme(path: string) {
+      return invoke<WallpaperTheme>('custom_background_theme', { path });
     },
   };
 }
