@@ -1,4 +1,4 @@
-import { Download, Minus, X } from 'lucide-react';
+import { Minus, X } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import brandLogo from '../assets/brand/wuthering-waves-logo.png';
 
@@ -11,12 +11,10 @@ interface TitleBarProps {
   connection: ConnectionState;
   toolVersion?: string;
   connectionDetail?: string | null;
-  /** Shown when a newer ww-manager backend is available on PyPI. */
-  backendUpdate?: {
-    latest: string;
-    busy: boolean;
-    onUpdate: () => void;
-  };
+  /** Red dot + hint when a newer ww-manager backend is available on PyPI. */
+  hasBackendUpdate?: boolean;
+  backendBusy?: boolean;
+  onOpenBackend?: () => void;
 }
 
 export function TitleBar({
@@ -25,7 +23,9 @@ export function TitleBar({
   connection,
   toolVersion,
   connectionDetail,
-  backendUpdate,
+  hasBackendUpdate = false,
+  backendBusy = false,
+  onOpenBackend,
 }: TitleBarProps) {
   let badgeText = '界面预览 · 模拟数据';
   let badgeTone = 'preview';
@@ -36,7 +36,7 @@ export function TitleBar({
         ? `已连接 ww-manager ${toolVersion}`
         : '已连接 ww-manager';
       badgeTone = 'ready';
-      badgeTitle = '已连接到本机 ww-manager；状态与操作均来自真实环境。';
+      badgeTitle = '已连接到本机 ww-manager；点击查看后端状态与更新。';
     } else if (connection === 'error') {
       badgeText = '未连接 · 请检查启动配置';
       badgeTone = 'error';
@@ -47,6 +47,22 @@ export function TitleBar({
       badgeTitle = '正在读取本机 ww-manager 的状态。';
     }
   }
+  if (hasBackendUpdate) {
+    badgeTitle = `有新版本 ww-manager 可用 · ${badgeTitle}`;
+  }
+
+  const badgeClass = `tide-connection preview-badge preview-badge--${badgeTone}${
+    hasBackendUpdate ? ' preview-badge--hasUpdate' : ''
+  }`;
+  const badgeBody = (
+    <>
+      <span className="tide-connection__dot" aria-hidden="true" />
+      <span>{badgeText}</span>
+      {hasBackendUpdate && (
+        <span className="tide-connection__update-dot" aria-label="ww-manager 有新版本" title="ww-manager 有新版本" />
+      )}
+    </>
+  );
 
   return (
     <header className="tide-top" data-tauri-drag-region>
@@ -60,31 +76,29 @@ export function TitleBar({
       </div>
 
       <div className="tide-top__right" data-tauri-drag-region>
-        {backendUpdate && (
+        {mode === 'native' ? (
           <button
             type="button"
-            className="tide-connection preview-badge preview-badge--update"
-            disabled={backendUpdate.busy}
-            title={`ww-manager 有新版本 ${backendUpdate.latest} 可更新；不会自动升级`}
-            onClick={backendUpdate.onUpdate}
+            className={badgeClass}
+            data-connection={badgeTone}
+            title={badgeTitle}
+            disabled={backendBusy}
+            onClick={onOpenBackend}
           >
-            <Download size={12} strokeWidth={2} aria-hidden="true" />
-            <span>
-              {backendUpdate.busy ? '正在更新 ww-manager…' : `更新 ww-manager ${backendUpdate.latest}`}
-            </span>
+            {badgeBody}
           </button>
+        ) : (
+          <span
+            className={badgeClass}
+            data-tauri-drag-region
+            data-connection={badgeTone}
+            role="status"
+            aria-live="polite"
+            title={badgeTitle}
+          >
+            {badgeBody}
+          </span>
         )}
-        <span
-          className={`tide-connection preview-badge preview-badge--${badgeTone}`}
-          data-tauri-drag-region
-          data-connection={badgeTone}
-          role="status"
-          aria-live="polite"
-          title={badgeTitle}
-        >
-          <span className="tide-connection__dot" aria-hidden="true" />
-          <span>{badgeText}</span>
-        </span>
         <div className="tide-window-actions" aria-label="窗口控制">
           <button
             type="button"
