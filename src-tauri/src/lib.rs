@@ -113,7 +113,14 @@ async fn pause_download(state: State<'_, AppState>) -> Result<bool, String> {
 #[tauri::command]
 async fn cancel_job(state: State<'_, AppState>) -> Result<bool, String> {
     let state = state.inner().clone();
-    blocking(move || download::cancel_active(&state) || wallpaper::cancel_fetch(&state)).await
+    blocking(move || {
+        let ww_job = download::cancel_active(&state);
+        // Do not short-circuit: both helpers share the cancel flag, and a
+        // wallpaper fetch must still be stopped if a ww job was the first hit.
+        let wallpaper_fetch = wallpaper::cancel_fetch(&state);
+        ww_job || wallpaper_fetch
+    })
+    .await
 }
 
 #[tauri::command]

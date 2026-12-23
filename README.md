@@ -8,7 +8,9 @@
 
 > **许可证**：本项目原创代码、文档、默认背景与自绘图标采用 [MIT License](LICENSE)，允许使用、修改、分发和商用，只需保留版权与许可声明。朋友 timetetng 的 `ww-manager` 以及第三方依赖也是各自的开源许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-> **新用户请先看后端安装**：Release 里的 exe **不包含 `ww-manager` 后端、Python 环境或游戏**，不是下载后双击即可使用全部真实功能的完整安装器。启动台首次运行时会弹出「初始化启动台」向导，可一键下载安装 ww-manager（装上自己的 uv 目录下）并通过文件夹选择框配置游戏目录；也可以按 [新用户后端安装与连接指南](docs/BACKEND-SETUP.md) 手动安装 [timetetng/wutheringwaves-cli-manager](https://github.com/timetetng/wutheringwaves-cli-manager) 并配置 `%LOCALAPPDATA%\WwLauncher\config.ini`。
+> **标题栏官方字标说明**：标题栏中的《鸣潮 / WUTHERING WAVES》字标图片 `src/assets/brand/wuthering-waves-logo.png` 由朋友 timetetng 在 PR #1 中添加，用来指代所启动的游戏。它不是本项目自绘的原创图标，**不属于 MIT 许可范围**；字标的著作权与商标权归库洛游戏及相应权利人。本项目是非官方社区作品，与库洛没有隶属、合作、赞助或背书关系；若权利人提出要求，可移除该图片而不影响其他功能。详见 [ASSET_POLICY.md](ASSET_POLICY.md)。
+
+> **新用户请先看后端安装**：Release 里的 exe **不包含 `ww-manager` 后端、Python 环境或游戏**，不是下载后双击即可使用全部真实功能的完整安装器。启动台首次运行时会弹出「初始化启动台」向导，可一键把 ww-manager 下载安装到启动器自己的 `backend` 目录，并通过文件夹选择框配置游戏目录；也可以按 [后端安装与连接指南](docs/BACKEND-SETUP.md) 手动安装 [timetetng/wutheringwaves-cli-manager](https://github.com/timetetng/wutheringwaves-cli-manager) 并配置 `%LOCALAPPDATA%\WwLauncher\config.ini`。
 
 ![开源版默认外观：夜潮壁纸、潮汐驾驶台与原创图标](docs/screenshots/default-night.png)
 
@@ -24,7 +26,7 @@
 - **航迹仪表盘**：左下显示当前版本、画质档位、工具版本、提醒、续传与实时运行日志；成功日志会自动收起，错误会保留到你处理。
 - **原创潮汐视觉**：全幅壁纸、玻璃质感控件、错峰动效，并让界面主色、面板和文字颜色跟随当前壁纸变化；减少动态效果、键盘焦点与对话框语义都做了适配。
 - **三个真实维护工具**：校验修复、磁盘清理和工具设置。破坏性操作有二次确认，删除默认档位或卸载只剩的服务器时有更严格的警告与输入确认。
-- **离线也好看**：开源版自带三张原创抽象背景「夜潮 / 翠潮 / 余晖」，随机顺序、每 15 秒轮换，整轮不重复，也可以手动暂停、上一张、下一张。
+- **离线也好看**：开源版自带三张原创抽象背景「夜潮 / 翠潮 / 余晖」，随机顺序、每 15 秒轮换，整轮不重复，也可以手动暂停、上一张、下一张；还可以选择自己的本地图片目录或单张图片作为背景（原位引用、不改原图），并调整轮播间隔，或在每次打开随机、固定当前之间切换。
 
 <details>
 <summary>其余画面：原创「余晖」与「翠潮」主题（点击展开）</summary>
@@ -36,7 +38,7 @@
 
 ## 开源版与个人使用版的区别
 
-**功能代码全部开源，没有精简版。** 公开仓库不包含官方壁纸、Q 版角色头像或带官方素材的成品，原因见 [ASSET_POLICY.md](ASSET_POLICY.md)。
+**功能代码全部开源，没有精简版。** 公开仓库不包含官方壁纸、Q 版角色头像或带这些素材的旧成品；唯一例外是标题栏中用于指代游戏的官方《鸣潮》字标（不属于 MIT，原因见 [ASSET_POLICY.md](ASSET_POLICY.md)）。
 
 | | 公开源码 / 全新克隆 | 可选的本机官方壁纸包 |
 |---|---|---|
@@ -84,7 +86,7 @@ pnpm tauri build --no-bundle
 
 如果要公开发布自己编译的二进制，建议为 release 构建设置 `RUSTFLAGS` 的 `--remap-path-prefix`，把本机用户名对应的 Cargo 缓存路径与项目路径替换为不含个人信息的占位路径；否则 Rust 的报错位置字符串可能带有本机目录。发布前也应重新核对二进制内没有本机路径或意外打包的本地素材。
 
-真实功能还需要在本机有 [ww-manager](https://github.com/timetetng/wutheringwaves-cli-manager) 以及正版游戏；首次运行向导可以一键下载安装后端并选择游戏目录，详细步骤（自动安装原理、手动安装命令、默认安装路径、`config.ini` 示例、只读排查）见 **[新用户后端安装与连接指南](docs/BACKEND-SETUP.md)**。原个人版验证环境使用 `ww-manager 2.5.4`（`dev d5971430` 快照）；上游仍在演进，桥接依赖其内部接口，更新上游后请重新测试。**本项目不附带游戏本体、账号或上游安装器；启动器只下载官方 uv 发布包与 PyPI 上的 ww-manager。**
+真实功能还需要在本机有 [ww-manager](https://github.com/timetetng/wutheringwaves-cli-manager) 以及正版游戏；首次运行向导可以一键下载安装后端并选择游戏目录，详细步骤（自动安装原理、手动安装命令、默认安装路径、`config.ini` 示例、只读排查）见 **[后端安装与连接指南](docs/BACKEND-SETUP.md)**。原个人版验证环境使用 `ww-manager 2.5.4`（`dev d5971430` 快照）；上游仍在演进，桥接依赖其内部接口，更新上游后请重新测试。**本项目不附带游戏本体、账号或上游安装器；启动器只下载官方 uv 发布包与 PyPI 上的 ww-manager。**
 
 ## 真实功能的安全边界
 
@@ -136,4 +138,4 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib --locked
 
 本项目原创代码、文档、默认矢量场景及自绘图标采用 [MIT License](LICENSE)：允许任何人使用、复制、修改、合并、发布、再许可及销售副本，只需在副本或重要部分中保留版权声明和许可声明。软件按“现状”提供，不附带担保。许可证全文以 [LICENSE](LICENSE) 为准。
 
-MIT 只覆盖本项目作者有权许可的原创内容，不会把官方游戏壁纸、角色、商标或第三方代码一并授权。朋友 **timetetng** 的 `ww-manager` 独立采用 MIT，第三方依赖保留各自许可证。详细边界见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [ASSET_POLICY.md](ASSET_POLICY.md)。使用前请遵守所在地法律、GitHub 条款、游戏及上游工具的相关条款。
+MIT 只覆盖本项目作者有权许可的原创内容，不会把官方游戏字标、壁纸、角色、商标或第三方代码一并授权。朋友 **timetetng** 的 `ww-manager` 独立采用 MIT，第三方依赖保留各自许可证。详细边界见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [ASSET_POLICY.md](ASSET_POLICY.md)。使用前请遵守所在地法律、GitHub 条款、游戏及上游工具的相关条款。

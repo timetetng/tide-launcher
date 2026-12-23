@@ -1,21 +1,41 @@
 # 更新记录
 
-## 未发布 — 后端自动安装、内置下载与壁纸包（2026-12-23）
+## 0.8.0 — 2026-12-24
 
-- 游戏本体下载：未检测到游戏本体（目录为空或没有 `Wuthering Waves.exe`）时，主界面启动按钮变为「下载游戏」，选择服务器与画质档位后执行 `ww download <server> <tier>`。向导里也允许选择空目录作为下载目标。
-- 画质档位切换：左栏「当前在航」的档位变成按钮，点开读取 `ww resource` 菜单数据，列出 SD/HD/UHD 的状态（当前/已安装/未安装）、版本与占用大小，选择后执行 `ww resource <tier>`。
-- 官方壁纸包进 UI：左下壁纸胶囊新增拉取入口，把官方壁纸下载到 `%LOCALAPPDATA%\WwLauncher\wallpapers`（逐个校验大小和 SHA-256），带进度，下载完立刻替换轮播壁纸，也可一键删除。
+本版整合朋友 **timetetng** 的 PR #1（8 个提交）：新增首次运行向导与后端自动安装/更新、游戏本体下载与画质档位切换、官方壁纸包和自定义本地背景，并让带进度条的长任务都可以取消。`ww-manager` 的核心后端仍由 timetetng 独立开发维护，本项目负责桌面界面、编排、桥接与体验整合。
+
+### 首次运行、后端安装与更新
+
+- 首次运行向导：检测到没有 ww-manager 后端或没有可用的游戏目录时，启动后弹出「初始化启动台」。
+  - 一键安装 ww-manager：下载官方 uv 发布包到 `%LOCALAPPDATA%\WwLauncher\backend\uv`，再用 `uv tool install ww-manager --python 3.13` 把 ww-manager、托管 Python 3.13 和其它依赖装进启动器自己的 `backend` 目录（`tools/`、`bin/`、`python/`、`cache/`），并自动写入 `WwExe=`。
+  - 选择游戏目录：调用 Windows 文件夹选择框，自动识别 `Wuthering Waves.exe`（也支持选外层目录），校验后写入 `GameDir=` / `GameExe=`；已有的空目录可作为稍后下载游戏的目标。
 - 后端面板：右上角「已连接 ww-manager」改为可点按钮，打开后查看当前/最新版本与安装来源，可手动「检查更新」、更新到新版，或用 GitHub 按钮打开上游仓库；有新版本时角标带红点。
+- 后端版本更新：启动或打开面板时通过已安装的 ww-manager Python 查询 PyPI 最新版本；有新版时走 `uv tool upgrade ww-manager`（启动器自己安装的副本使用托管 uv 与目录；本机已有的 uv tool 安装使用本机 uv；其余安装方式仍提示按上游说明手动更新）。
+- `config.ini` 写入统一为保留原有注释、BOM 和换行的 `save_launcher_values`。
+- 新增 Tauri 命令：`backend_info`、`backend_install`、`backend_update`、`pick_game_dir`、`set_game_dir`。
+
+### 游戏本体、画质档位与更新入口
+
+- 游戏本体下载：未检测到游戏本体（目录为空或没有 `Wuthering Waves.exe`）时，主界面启动按钮变为「下载游戏」，选择服务器与画质档位后执行 `ww download <server> <tier>`；下载完成后把实际找到的游戏目录与可执行文件写回配置。
+- 画质档位切换：左栏「当前在航」的档位变成按钮，点开读取 `ww resource` 菜单数据，列出 SD/HD/UHD 的状态（当前/已安装/未安装）、版本与占用大小，选择后执行 `ww resource <tier>`。
 - 预下载/更新入口移到主界面启动按钮左侧，点开是小菜单（后台预下载 / 立即下载 / 稍后提醒），不再占用左栏提醒面板。
-- 新增 Tauri 命令：`tier_status`、`run_tier_switch`、`run_game_download`、`wallpaper_status`、`wallpaper_fetch`、`wallpaper_remove`；`system_action` 支持 `github`。
+- 新增 Tauri 命令：`tier_status`、`run_tier_switch`、`run_game_download`；`system_action` 支持打开 `github` 上的上游仓库。
 
-## 未发布 — 后端自动安装与首次向导（2026-12-23）
+### 壁纸与背景
 
-- 首次运行向导：检测到没有 ww-manager 后端或没配置游戏目录时，启动后弹出「初始化启动台」。
-  - 一键安装 ww-manager：下载官方 uv 发布包到 `%LOCALAPPDATA%\WwLauncher\backend\uv`，再用 `uv tool install ww-manager --python 3.13` 把 ww-manager、托管 Python 3.13 和其它依赖装进启动器自己的 `backend` 目录（`tools/`、`bin/`、`python/`），并自动写入 `WwExe=`。
-  - 选择游戏目录：调用 Windows 文件夹选择框，自动识别 `Wuthering Waves.exe`（也支持选外层目录），校验后写入 `GameDir=` / `GameExe=`。
-- 后端版本更新：启动时通过已安装的 ww-manager Python 查询 PyPI 最新版本；有新版时标题栏显示「更新 ww-manager x.y.z」，点击后走 `uv tool upgrade ww-manager`（自己安装的 uv tool 安装用本机 uv，其余非 uv 安装仍提示手动 `ww update`）。
-- 新增 Tauri 命令：`backend_info`、`backend_install`、`backend_update`、`pick_game_dir`、`set_game_dir`；`config.ini` 写入统一为保留原有注释/BOM/换行的 `save_launcher_values`。
+- 官方壁纸包进入界面：左下壁纸胶囊新增入口，把 23 张官方壁纸按内置清单逐张下载到 `%LOCALAPPDATA%\WwLauncher\wallpapers`，逐个校验字节数与 SHA-256，带进度，下载完成即可用于轮播，也可一键删除。官方壁纸只在用户本机按需下载，不随安装包或源码分发。
+- 自定义本地背景：可选一个目录（只读取第一层的 jpg / jpeg / png / webp / gif / bmp）或单张图片；图片原位引用、不复制也不修改原文件，按当前图片提取配色并应用到界面。
+- 轮播节奏可调：支持按间隔轮播、每次打开随机（之后不自动切换）、固定当前（手动翻页后记住新的这张）；间隔可设为 1 秒到 24 小时，设置保存在 `%LOCALAPPDATA%\WwLauncher\background.json`。
+- 新增 Tauri 命令：`wallpaper_status`、`wallpaper_fetch`、`wallpaper_remove`、`background_status`、`pick_background_dir`、`pick_background_file`、`clear_custom_background`、`set_background_source`、`set_background_rotation`、`set_fixed_background`、`custom_background_theme`。
+
+### 进度、取消与修复
+
+- 所有带进度条的任务现在都可取消：游戏本体下载、画质档位切换、增量更新/预下载/应用、校验修复、继续下载、ww-manager 安装/更新、官方壁纸包拉取；后端面板、首次向导和进度卡片都提供取消入口。
+- 可恢复任务的取消会保留已下载进度，下次可继续；取消「应用增量更新」不会回滚已改写的部分文件，界面会提示稍后重新应用或运行一次校验修复。取消正在安装/更新的后端可能留下未完成的缓存或目录，再次操作会继续使用或重新准备后端。
+- 修复画质档位切换与游戏本体下载没有进度、无法取消的问题；修复壁纸拉取完成后界面仍停在「正在拉取」的问题。
+- 加固取消与任务互斥：官方壁纸包拉取也使用同一把任务锁，不能与 ww-manager 的下载/更新等任务同时运行；取消入口会同时通知两类任务，避免共用子进程记录时互相干扰。
+- 文档与声明：更新后端安装指南、README 与第三方声明，补充 `image`、`sha2` 两个直接依赖和按需下载的 uv / 托管 Python 的许可边界。
+- 素材与许可：保留朋友 PR #1 在标题栏使用的官方《鸣潮 / WUTHERING WAVES》字标图片 `src/assets/brand/wuthering-waves-logo.png`（304×199 PNG，6.9 KB，不是本项目自绘）。README、ASSET_POLICY 与第三方声明已写明：该官方字标不属于 MIT，著作权与商标权归库洛游戏及相应权利人，仅用于指代所启动的游戏，本项目是非官方社区作品；公开的 `win64.exe` / `win64.zip` 会包含这张标题栏字标，官方壁纸仍只在用户本机按需下载、不随源码或安装包分发。若权利人提出要求，可直接移除该图片与标题栏引用。
 
 ## 上线后文档补充 — 2026-12-23
 
@@ -42,4 +62,4 @@
 - 上游提醒、增量下载进度与速度、进入游戏时暂停并保留断点、重启续传 / 暂不 / 丢弃；只读更新计划快照与确认后应用。
 - 三服读取与切换启动、国际服缓存策略、校验修复、磁盘清理、工具设置、手动处理更新、强制结束游戏确认、日志与无障碍适配。
 
-真实的 `ww-manager` 集成仍需自行安装上游工具和游戏；开源仓库本身不分发游戏、官方美术或已签名的安装包。
+真实的 `ww-manager` 集成仍需自行安装上游工具和游戏；开源仓库本身不分发游戏、官方壁纸、角色美术或已签名的安装包（0.8.0 起标题栏保留一张官方字标，已在 0.8.0 小节单独说明，不属 MIT）。

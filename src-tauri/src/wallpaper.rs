@@ -330,6 +330,16 @@ pub fn fetch(app: &AppHandle, state: &AppState) -> Result<WallpaperStatus, Strin
     {
         return Err("官方壁纸包正在下载，请稍候。".to_string());
     }
+    // Wallpaper downloads share the tracked child pid and cancel flag with
+    // ww-manager jobs. Take the same exclusive job guard so another task
+    // cannot run (or clear the cancel flag) underneath the fetcher.
+    let _guard = match state.try_acquire_kind(ACTION) {
+        Ok(guard) => guard,
+        Err(message) => {
+            FETCHING.store(false, Ordering::SeqCst);
+            return Err(message);
+        }
+    };
     state.clear_cancel();
     let result = fetch_inner(app, state);
     state.clear_cancel();
