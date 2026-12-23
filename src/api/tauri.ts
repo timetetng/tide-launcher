@@ -11,6 +11,7 @@ import type {
   DownloadEventListener,
   GameDirPick,
   DownloadProgress,
+  GameDownloadRequest,
   IncrementalRequest,
   KillResult,
   LatestVersions,
@@ -23,8 +24,13 @@ import type {
   SettingMutation,
   SettingsPayload,
   StatusInfo,
+  TierStatus,
+  TierSwitchRequest,
   UpdateReminder,
   UpdatePlan,
+  WallpaperEventListener,
+  WallpaperPackStatus,
+  WallpaperProgress,
 } from './types';
 
 /**
@@ -42,6 +48,12 @@ export function createTauriApi(): LauncherApi {
     },
     async listenDownloadEvents(listener: DownloadEventListener) {
       const unlisten = await listen<DownloadProgress>('launcher://download-event', (event) => {
+        listener(event.payload);
+      });
+      return unlisten;
+    },
+    async listenWallpaperEvents(listener: WallpaperEventListener) {
+      const unlisten = await listen<WallpaperProgress>('launcher://wallpaper-event', (event) => {
         listener(event.payload);
       });
       return unlisten;
@@ -100,7 +112,7 @@ export function createTauriApi(): LauncherApi {
     cleanupDelete(request: CleanupDeleteRequest) {
       return invoke<CleanupDeleteResult>('cleanup_delete', { request });
     },
-    systemAction(action: 'open-dir' | 'config') {
+    systemAction(action: 'open-dir' | 'config' | 'github') {
       return invoke<ActionResult>('system_action', { action });
     },
     forceKill() {
@@ -120,6 +132,24 @@ export function createTauriApi(): LauncherApi {
     },
     setGameDir(path: string) {
       return invoke<BackendInfo>('set_game_dir', { path });
+    },
+    tierStatus() {
+      return invoke<TierStatus>('tier_status');
+    },
+    runTierSwitch(request: TierSwitchRequest) {
+      return invoke<OperationResult>('run_tier_switch', { request });
+    },
+    runGameDownload(request: GameDownloadRequest) {
+      return invoke<OperationResult>('run_game_download', { request });
+    },
+    wallpaperStatus() {
+      return invoke<WallpaperPackStatus>('wallpaper_status');
+    },
+    wallpaperFetch() {
+      return invoke<WallpaperPackStatus>('wallpaper_fetch');
+    },
+    wallpaperRemove() {
+      return invoke<WallpaperPackStatus>('wallpaper_remove');
     },
   };
 }

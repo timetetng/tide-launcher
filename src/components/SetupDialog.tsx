@@ -112,7 +112,7 @@ export function SetupDialog({ api, info, onInfoChange, onFinished, onClose }: Se
       if (!result) return;
       setPicked(result);
       if (!result.detected) {
-        setError('这个目录里没有找到 Wuthering Waves.exe，请选择包含游戏本体的文件夹。');
+        setError(null);
       }
     } catch (reason) {
       setError(errorText(reason));
@@ -122,7 +122,7 @@ export function SetupDialog({ api, info, onInfoChange, onFinished, onClose }: Se
   };
 
   const handleSaveGameDir = async () => {
-    if (locked || !picked?.detected) return;
+    if (locked || !picked) return;
     setBusy('save');
     setError(null);
     try {
@@ -137,7 +137,7 @@ export function SetupDialog({ api, info, onInfoChange, onFinished, onClose }: Se
   };
 
   const backendReady = info.installed;
-  const gameReady = Boolean(info.gameDir) || picked?.detected === true;
+  const gameReady = Boolean(info.gameDir) || picked !== null;
 
   return (
     <dialog
@@ -211,14 +211,19 @@ export function SetupDialog({ api, info, onInfoChange, onFinished, onClose }: Se
             ) : (
               <p className="setup-step__copy">
                 选择包含 <code>Wuthering Waves.exe</code> 的文件夹；如果选的是外层目录，
-                启动台会自动找到 <code>Wuthering Waves Game</code>。
+                启动台会自动找到 <code>Wuthering Waves Game</code>。空目录也可以，之后可从启动台下载游戏。
               </p>
             )}
             {info.gameDirMissing && (
               <p className="setup-step__hint">之前记录的目录不存在：{info.gameDirMissing}</p>
             )}
-            {picked?.detected && !info.gameDir && (
+            {picked && !info.gameDir && (
               <p className="setup-step__copy setup-step__path">{picked.path}</p>
+            )}
+            {picked && !picked.detected && !info.gameDir && (
+              <p className="setup-step__hint">
+                这个目录里没有找到 <code>Wuthering Waves.exe</code>；可以把它作为下载目标，稍后在启动台下载游戏。
+              </p>
             )}
             {!info.gameDir && (
               <div className="setup-step__actions">
@@ -235,7 +240,7 @@ export function SetupDialog({ api, info, onInfoChange, onFinished, onClose }: Se
                   )}
                   选择游戏目录…
                 </button>
-                {picked?.detected && (
+                {picked && (
                   <button
                     type="button"
                     className="button button--primary setup-step__action"

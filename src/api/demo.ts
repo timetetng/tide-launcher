@@ -1,4 +1,6 @@
 import { CACHE_OPTIONS, SERVERS, serverById } from '../data/mock';
+import type { WallpaperTheme } from '../data/wallpaperTypes';
+import wallpaperCatalog from '../../scripts/wallpaper-pack.catalog.json';
 import type {
   ActionResult,
   BackendInfo,
@@ -12,6 +14,7 @@ import type {
   DownloadProgress,
   CleanupTarget,
   GameDirPick,
+  GameDownloadRequest,
   IncrementalRequest,
   KillResult,
   LatestVersions,
@@ -26,8 +29,15 @@ import type {
   SettingsPayload,
   SettingValue,
   StatusInfo,
+  TierRow,
+  TierStatus,
+  TierSwitchRequest,
   UpdateReminder,
   UpdatePlan,
+  WallpaperEventListener,
+  WallpaperPackItem,
+  WallpaperPackStatus,
+  WallpaperProgress,
 } from './types';
 
 const wait = (milliseconds: number) =>
@@ -351,6 +361,65 @@ export function createDemoApi(): LauncherApi {
     error: null,
   });
 
+  let wallpaperFetched = 0;
+  let wallpaperFetching = false;
+  const wallpaperListeners = new Set<WallpaperEventListener>();
+  const wallpaperCatalogItems = wallpaperCatalog as unknown as Array<
+    Omit<WallpaperPackItem, 'path' | 'installed'>
+  >;
+  const emitWallpaper = (progress: WallpaperProgress) => {
+    wallpaperListeners.forEach((listener) => listener(progress));
+  };
+  const demoWallpaperStatus = (): WallpaperPackStatus => {
+    const items: WallpaperPackItem[] = wallpaperCatalogItems.map((entry, index) => ({
+      ...entry,
+      theme: entry.theme as WallpaperTheme,
+      path: `C:\\Users\\preview\\AppData\\Local\\WwLauncher\\wallpapers\\${entry.file}`,
+      installed: index < wallpaperFetched,
+    }));
+    const totalBytes = items.reduce((sum, item) => sum + item.bytes, 0);
+    const installedBytes = items
+      .filter((item) => item.installed)
+      .reduce((sum, item) => sum + item.bytes, 0);
+    return {
+      ok: true,
+      dir: 'C:\\Users\\preview\\AppData\\Local\\WwLauncher\\wallpapers',
+      items,
+      installedCount: items.filter((item) => item.installed).length,
+      totalCount: items.length,
+      complete: items.length > 0 && items.every((item) => item.installed),
+      totalBytes,
+      installedBytes,
+      busy: wallpaperFetching,
+      error: null,
+    };
+  };
+
+  const demoTierStatus = (): TierStatus => {
+    const current = status.tier || 'sd';
+    const specs: Array<[string, string, number]> = [
+      ['sd', 'SD · 流畅', 21486072357],
+      ['hd', 'HD · 高清', 38654705664],
+      ['uhd', 'UHD · 极致', 63350767616],
+    ];
+    const rows: TierRow[] = specs.map(([tier, , totalSize]) => {
+      const installed = tier === 'sd';
+      const active = tier === current;
+      return {
+        tier,
+        state: installed ? 'installed' : 'missing',
+        version: installed ? status.version : '',
+        active,
+        present: installed,
+        installed,
+        totalSize,
+        downloadSize: installed ? 0 : totalSize,
+        error: null,
+      };
+    });
+    return { ok: true, error: null, gameDir: status.gameDir, activeTier: current, rows };
+  };
+
   return {
     mode: 'preview',
     async listenRunEvents(listener) {
@@ -360,6 +429,75 @@ export function createDemoApi(): LauncherApi {
     async listenDownloadEvents(listener) {
       downloadListeners.add(listener);
       return () => downloadListeners.delete(listener);
+    },
+    async listenWallpaperEvents(listener) {
+      wallpaperListeners.add(listener);
+      return () => wallpaperListeners.delete(listener);
+    },
+    async tierStatus(): Promise<TierStatus> {
+      await wait(200);
+      return demoTierStatus();
+    },
+    async runTierSwitch(request: TierSwitchRequest): Promise<OperationResult> {
+      const tier = request.tier.toLowerCase();
+      const labels: Record<string, string> = { sd: 'SD · 流畅', hd: 'HD · 高清', uhd: 'UHD · 极致' };
+      const label = labels[tier] ?? tier.toUpperCase();
+      log('resource-tier', `> ww resource ${tier}`, 'command');
+      log('resource-tier', `正在准备画质档位 ${label}…`);
+      await wait(520);
+      status = { ...status, tier, tierLabel: label };
+      log('resource-tier', `[完成] 画质档位已切到 ${label}。`, 'success');
+      return success('resource-tier', `画质档位已切到 ${label}`);
+    },
+    async runGameDownload(request: GameDownloadRequest): Promise<OperationResult> {
+      log('game-download', `> ww download ${request.server} ${request.tier}`, 'command');
+      log('game-download', '开始下载游戏本体（界面预览 · 模拟数据）…');
+      for (let step = 1; step <= 6; step += 1) {
+        await wait(140);
+        emitDownload(
+          demoProgress('game-download', '下载游戏本体', step * 40 * 1024 * 1024, 240 * 1024 * 1024, 24 * 1024 * 1024),
+        );
+      }
+      log('game-download', '[完成] 游戏本体下载完成。', 'success');
+      return success('game-download', '游戏本体已下载完成（演示）');
+    },
+    async wallpaperStatus(): Promise<WallpaperPackStatus> {
+      await wait(60);
+      return demoWallpaperStatus();
+    },
+    async wallpaperFetch(): Promise<WallpaperPackStatus> {
+      wallpaperFetching = true;
+      try {
+        const items = wallpaperCatalogItems;
+        const totalBytes = items.reduce((sum, item) => sum + item.bytes, 0);
+        let completedBytes = items
+          .slice(0, wallpaperFetched)
+          .reduce((sum, item) => sum + item.bytes, 0);
+        for (let index = wallpaperFetched; index < items.length; index += 1) {
+          await wait(70);
+          const item = items[index];
+          wallpaperFetched = index + 1;
+          completedBytes += item.bytes;
+          emitWallpaper({
+            action: 'wallpaper',
+            phase: 'download',
+            file: item.file,
+            index: index + 1,
+            count: items.length,
+            completedBytes,
+            totalBytes,
+            percent: totalBytes > 0 ? Math.min(100, (completedBytes / totalBytes) * 100) : 0,
+          });
+        }
+      } finally {
+        wallpaperFetching = false;
+      }
+      return demoWallpaperStatus();
+    },
+    async wallpaperRemove(): Promise<WallpaperPackStatus> {
+      await wait(120);
+      wallpaperFetched = 0;
+      return demoWallpaperStatus();
     },
     async getStatus() {
       await wait(160);
@@ -672,8 +810,11 @@ export function createDemoApi(): LauncherApi {
         freeDelta: freed.exclusive || freed.logical,
       };
     },
-    async systemAction(action: 'open-dir' | 'config'): Promise<ActionResult> {
+    async systemAction(action: 'open-dir' | 'config' | 'github'): Promise<ActionResult> {
       await wait(60);
+      if (action === 'github') {
+        return { ok: true, message: '界面预览：正式桌面版会打开 ww-manager 的 GitHub 项目。' };
+      }
       return {
         ok: true,
         message: action === 'open-dir' ? '界面预览：正式桌面版会打开游戏目录。' : '界面预览：正式桌面版会用记事本打开启动器配置。',

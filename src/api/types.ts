@@ -1,3 +1,5 @@
+import type { WallpaperTheme } from '../data/wallpaperTypes';
+
 export type ServerId = 'cn' | 'bilibili' | 'global';
 export type CacheMode = 'auto' | 'full' | 'patch';
 export type ToolId = 'cleanup' | 'settings' | 'incremental' | 'verify';
@@ -284,11 +286,96 @@ export interface LauncherApi {
   unsetSetting(key: string): Promise<SettingMutation>;
   cleanupSummary(): Promise<CleanupSummary>;
   cleanupDelete(request: CleanupDeleteRequest): Promise<CleanupDeleteResult>;
-  systemAction(action: 'open-dir' | 'config'): Promise<ActionResult>;
+  systemAction(action: 'open-dir' | 'config' | 'github'): Promise<ActionResult>;
   forceKill(): Promise<KillResult>;
   backendInfo(): Promise<BackendInfo>;
   backendInstall(): Promise<BackendInfo>;
   backendUpdate(): Promise<BackendInfo>;
   pickGameDir(): Promise<GameDirPick | null>;
   setGameDir(path: string): Promise<BackendInfo>;
+  /** Read-only tier overview built from ww-manager's own resource menu data. */
+  tierStatus(): Promise<TierStatus>;
+  /** `ww resource <tier>`: switch to an installed tier or download it. */
+  runTierSwitch(request: TierSwitchRequest): Promise<OperationResult>;
+  /** `ww download <server> <tier>`: first-time full client download. */
+  runGameDownload(request: GameDownloadRequest): Promise<OperationResult>;
+  wallpaperStatus(): Promise<WallpaperPackStatus>;
+  wallpaperFetch(): Promise<WallpaperPackStatus>;
+  wallpaperRemove(): Promise<WallpaperPackStatus>;
+  listenWallpaperEvents(listener: WallpaperEventListener): Promise<() => void>;
 }
+
+/** One quality tier as reported by ww-manager's `ww resource` menu data. */
+export interface TierRow {
+  tier: string;
+  /** installed / unfinished / unverified / missing */
+  state: string;
+  version: string;
+  active: boolean;
+  present: boolean;
+  installed: boolean;
+  totalSize: number | null;
+  downloadSize: number | null;
+  error: string | null;
+}
+
+export interface TierStatus {
+  ok: boolean;
+  error: string | null;
+  gameDir: string;
+  activeTier: string;
+  rows: TierRow[];
+}
+
+export interface TierSwitchRequest {
+  tier: string;
+}
+
+export interface GameDownloadRequest {
+  server: ServerId;
+  tier: string;
+}
+
+/** Optional official wallpaper pack fetched into the launcher's profile dir. */
+export interface WallpaperPackItem {
+  order: number;
+  id: string;
+  title: string;
+  tab: string;
+  file: string;
+  sourceUrl: string;
+  width: number;
+  height: number;
+  bytes: number;
+  sha256: string;
+  position: string;
+  theme: WallpaperTheme;
+  path: string;
+  installed: boolean;
+}
+
+export interface WallpaperPackStatus {
+  ok: boolean;
+  dir: string;
+  items: WallpaperPackItem[];
+  installedCount: number;
+  totalCount: number;
+  complete: boolean;
+  totalBytes: number;
+  installedBytes: number;
+  busy: boolean;
+  error: string | null;
+}
+
+export interface WallpaperProgress {
+  action: string;
+  phase: string;
+  file: string;
+  index: number;
+  count: number;
+  completedBytes: number;
+  totalBytes: number;
+  percent: number;
+}
+
+export type WallpaperEventListener = (progress: WallpaperProgress) => void;

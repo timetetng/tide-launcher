@@ -2,6 +2,7 @@ import {
   ArrowDownToLine,
   ArrowUpRight,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -18,7 +19,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import type {
   CacheMode,
   DownloadProgress,
@@ -41,7 +42,7 @@ import {
 import type { WallpaperAsset } from '../data/wallpapers';
 import type { ActivityStatus, BusyState, LogEntry, ToastState } from '../types';
 import { ActivityPanel } from './StagePanel';
-import { TideDownloadPanel, TideReadyPanel, TideResumePanel, TideUpdatePromptPanel } from './TideTransfer';
+import { TideDownloadPanel, TideReadyPanel, TideResumePanel } from './TideTransfer';
 import type { ConnectionState } from './TitleBar';
 
 export interface TideChip {
@@ -78,6 +79,7 @@ interface WallpaperControlsProps {
   onPrevious: () => void;
   onNext: () => void;
   onTogglePause: () => void;
+  onOpenPack: () => void;
 }
 
 export function TideWallpaperControls({
@@ -88,6 +90,7 @@ export function TideWallpaperControls({
   onPrevious,
   onNext,
   onTogglePause,
+  onOpenPack,
 }: WallpaperControlsProps) {
   return (
     <div className="tide-wallpaper-bar" role="group" aria-label="壁纸轮播">
@@ -129,6 +132,16 @@ export function TideWallpaperControls({
       <button
         type="button"
         className="tide-wallpaper-button"
+        data-wallpaper-action="pack"
+        aria-label="拉取与管理官方壁纸包"
+        title="拉取与管理官方壁纸包"
+        onClick={onOpenPack}
+      >
+        <Download size={14} strokeWidth={1.9} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="tide-wallpaper-button"
         data-wallpaper-action="next"
         aria-label="下一张壁纸"
         title="下一张壁纸"
@@ -156,6 +169,7 @@ interface StatusPanelProps {
   disabledForAux: boolean;
   cacheSaving: boolean;
   onRefresh: () => void;
+  onTierClick: () => void;
 }
 
 function StatusPanel({
@@ -170,6 +184,7 @@ function StatusPanel({
   disabledForAux,
   cacheSaving,
   onRefresh,
+  onTierClick,
 }: StatusPanelProps) {
   const loading = statusPhase === 'loading';
   const currentLatest = status.ok ? latestVersions?.[status.server as ServerId] : undefined;
@@ -253,7 +268,21 @@ function StatusPanel({
 
       <div className="status-main">
         <strong className={`status-version${gameUpdateAvailable ? ' is-update' : ''}`}>{versionText}</strong>
-        <span className="status-tier">{tierText}</span>
+        {status.ok ? (
+          <button
+            type="button"
+            className="status-tier status-tier--button"
+            title="切换画质档位（ww resource）"
+            aria-haspopup="dialog"
+            disabled={disabledForAux || cacheSaving || busy !== null}
+            onClick={onTierClick}
+          >
+            {tierText}
+            <ChevronDown size={12} strokeWidth={2} aria-hidden="true" />
+          </button>
+        ) : (
+          <span className="status-tier">{tierText}</span>
+        )}
       </div>
 
       <dl className="tide-status-facts" aria-label="当前状态">
@@ -289,8 +318,6 @@ interface TideRailProps {
   pendingDownload: PendingDownload | null;
   resumeOpen: boolean;
   resumeBusy: boolean;
-  reminder: UpdateReminder | null;
-  reminderVisible: boolean;
   plan: UpdatePlan | null;
   planVisible: boolean;
   status: StatusInfo;
@@ -308,10 +335,9 @@ interface TideRailProps {
   onResumeContinue: () => void;
   onResumeLater: () => void;
   onResumeDiscard: () => void;
-  onReminderStart: () => void;
-  onReminderLater: () => void;
   onPlanInstall: () => void;
   onPlanLater: () => void;
+  onTierClick: () => void;
 }
 
 export function TideRail({
@@ -323,8 +349,6 @@ export function TideRail({
   pendingDownload,
   resumeOpen,
   resumeBusy,
-  reminder,
-  reminderVisible,
   plan,
   planVisible,
   status,
@@ -342,13 +366,11 @@ export function TideRail({
   onResumeContinue,
   onResumeLater,
   onResumeDiscard,
-  onReminderStart,
-  onReminderLater,
   onPlanInstall,
   onPlanLater,
+  onTierClick,
 }: TideRailProps) {
   const showResume = pendingDownload !== null && resumeOpen;
-  const showReminder = reminder !== null && reminderVisible;
   const showReady = plan !== null && plan.available && plan.ready && planVisible;
   return (
     <section className="tide-rail" aria-label="当前航行信息">
@@ -362,8 +384,6 @@ export function TideRail({
           onLater={onResumeLater}
           onDiscard={onResumeDiscard}
         />
-      ) : showReminder && reminder ? (
-        <TideUpdatePromptPanel reminder={reminder} onStart={onReminderStart} onLater={onReminderLater} />
       ) : showReady && plan ? (
         <TideReadyPanel plan={plan} onInstall={onPlanInstall} onLater={onPlanLater} />
       ) : (
@@ -380,6 +400,7 @@ export function TideRail({
             disabledForAux={disabledForAux}
             cacheSaving={cacheSaving}
             onRefresh={onRefresh}
+            onTierClick={onTierClick}
           />
           {showActivity && (
             <div className={`tide-activity${activityLeaving ? ' is-leaving' : ''}`}>
@@ -410,9 +431,111 @@ interface TideHelmProps {
   utilityToggleRef: RefObject<HTMLButtonElement | null>;
   chips: TideChip[];
   launchMeta: string;
+  reminder: UpdateReminder | null;
+  reminderDismissed: boolean;
+  predownloadDisabled: boolean;
+  gameMissing: boolean;
+  onReminderStart: () => void;
+  onReminderLater: () => void;
+  onGameDownload: () => void;
   onSelectServer: (server: ServerId) => void;
   onLaunch: () => void;
   onToggleUtility: () => void;
+}
+
+/**
+ * The pre-download / update entry that sits left of the launch button on the
+ * main surface. Opens a small menu so downloading never touches game files.
+ */
+function TidePredownloadMenu({
+  reminder,
+  dismissed,
+  disabled,
+  onStart,
+  onLater,
+}: {
+  reminder: UpdateReminder;
+  dismissed: boolean;
+  disabled: boolean;
+  onStart: () => void;
+  onLater: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const target = reminder.targetVersion || '新版本';
+  const kind = reminder.isPredownload ? '预下载' : '更新';
+  return (
+    <div className={`predownload-menu${open ? ' is-open' : ''}`} ref={rootRef}>
+      <button
+        type="button"
+        className="predownload-toggle"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        title={`${kind} ${target}：只写入更新缓存，不改动游戏文件`}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Download size={18} strokeWidth={1.9} aria-hidden="true" />
+        <span className="predownload-toggle__text">
+          <span className="predownload-toggle__sub">{reminder.isPredownload ? '可预下载' : '可更新'}</span>
+          <span className="predownload-toggle__label">
+            {kind} {target}
+          </span>
+        </span>
+        <ChevronDown size={15} strokeWidth={2} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="predownload-popover" role="menu" aria-label={`${kind}菜单`}>
+          <p className="predownload-popover__head">
+            {reminder.isPredownload ? '大版本预下载' : '版本更新'} · {target}
+          </p>
+          <p className="predownload-popover__note">只写入更新缓存，不改动当前游戏文件，可先继续游戏。</p>
+          <button
+            type="button"
+            role="menuitem"
+            className="predownload-item predownload-item--primary"
+            disabled={disabled}
+            onClick={() => {
+              setOpen(false);
+              onStart();
+            }}
+          >
+            {reminder.isPredownload ? '后台预下载' : '立即下载'}
+          </button>
+          {!dismissed && (
+            <button
+              type="button"
+              role="menuitem"
+              className="predownload-item"
+              disabled={disabled}
+              onClick={() => {
+                setOpen(false);
+                onLater();
+              }}
+            >
+              稍后提醒
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function TideHelm({
@@ -429,6 +552,13 @@ export function TideHelm({
   utilityToggleRef,
   chips,
   launchMeta,
+  reminder,
+  reminderDismissed,
+  predownloadDisabled,
+  gameMissing,
+  onReminderStart,
+  onReminderLater,
+  onGameDownload,
   onSelectServer,
   onLaunch,
   onToggleUtility,
@@ -567,6 +697,32 @@ export function TideHelm({
           <Menu size={20} strokeWidth={1.9} aria-hidden="true" />
           <span>工具</span>
         </button>
+        {reminder && (
+          <TidePredownloadMenu
+            reminder={reminder}
+            dismissed={reminderDismissed}
+            disabled={predownloadDisabled}
+            onStart={onReminderStart}
+            onLater={onReminderLater}
+          />
+        )}
+        {gameMissing ? (
+          <button
+            type="button"
+            className="launch-button launch-button--download"
+            disabled={locked || !selected}
+            title="未检测到游戏本体：选择服务器与画质档位后下载（ww download）"
+            onClick={onGameDownload}
+          >
+            <span className="launch-button__text">
+              <span className="launch-button__sub">{selectedName} · 未检测到游戏本体</span>
+              <span className="launch-button__label">下载游戏</span>
+            </span>
+            <span className="launch-button__icon" aria-hidden="true">
+              <Download size={19} strokeWidth={1.9} />
+            </span>
+          </button>
+        ) : (
         <button
           type="button"
           className="launch-button"
@@ -599,6 +755,7 @@ export function TideHelm({
             </span>
           )}
         </button>
+        )}
       </div>
       <p className="launch-meta" id="launchMeta">
         {launchMeta}
