@@ -1,5 +1,22 @@
 # 更新记录
 
+## 未发布 — 后端自动安装、内置下载与壁纸包（2026-12-23）
+
+- 游戏本体下载：未检测到游戏本体（目录为空或没有 `Wuthering Waves.exe`）时，主界面启动按钮变为「下载游戏」，选择服务器与画质档位后执行 `ww download <server> <tier>`。向导里也允许选择空目录作为下载目标。
+- 画质档位切换：左栏「当前在航」的档位变成按钮，点开读取 `ww resource` 菜单数据，列出 SD/HD/UHD 的状态（当前/已安装/未安装）、版本与占用大小，选择后执行 `ww resource <tier>`。
+- 官方壁纸包进 UI：左下壁纸胶囊新增拉取入口，把官方壁纸下载到 `%LOCALAPPDATA%\WwLauncher\wallpapers`（逐个校验大小和 SHA-256），带进度，下载完立刻替换轮播壁纸，也可一键删除。
+- 后端面板：右上角「已连接 ww-manager」改为可点按钮，打开后查看当前/最新版本与安装来源，可手动「检查更新」、更新到新版，或用 GitHub 按钮打开上游仓库；有新版本时角标带红点。
+- 预下载/更新入口移到主界面启动按钮左侧，点开是小菜单（后台预下载 / 立即下载 / 稍后提醒），不再占用左栏提醒面板。
+- 新增 Tauri 命令：`tier_status`、`run_tier_switch`、`run_game_download`、`wallpaper_status`、`wallpaper_fetch`、`wallpaper_remove`；`system_action` 支持 `github`。
+
+## 未发布 — 后端自动安装与首次向导（2026-12-23）
+
+- 首次运行向导：检测到没有 ww-manager 后端或没配置游戏目录时，启动后弹出「初始化启动台」。
+  - 一键安装 ww-manager：下载官方 uv 发布包到 `%LOCALAPPDATA%\WwLauncher\backend\uv`，再用 `uv tool install ww-manager --python 3.13` 把 ww-manager、托管 Python 3.13 和其它依赖装进启动器自己的 `backend` 目录（`tools/`、`bin/`、`python/`），并自动写入 `WwExe=`。
+  - 选择游戏目录：调用 Windows 文件夹选择框，自动识别 `Wuthering Waves.exe`（也支持选外层目录），校验后写入 `GameDir=` / `GameExe=`。
+- 后端版本更新：启动时通过已安装的 ww-manager Python 查询 PyPI 最新版本；有新版时标题栏显示「更新 ww-manager x.y.z」，点击后走 `uv tool upgrade ww-manager`（自己安装的 uv tool 安装用本机 uv，其余非 uv 安装仍提示手动 `ww update`）。
+- 新增 Tauri 命令：`backend_info`、`backend_install`、`backend_update`、`pick_game_dir`、`set_game_dir`；`config.ini` 写入统一为保留原有注释/BOM/换行的 `save_launcher_values`。
+
 ## 上线后文档补充 — 2026-12-23
 
 - 新增 [新用户后端安装与连接指南](docs/BACKEND-SETUP.md)：明确公开 exe 不含 `ww-manager` 后端与 Python 环境，列出上游安装命令、默认 `ww.exe` / `python.exe` 路径、`%LOCALAPPDATA%\WwLauncher\config.ini` 示例和只读排查步骤。

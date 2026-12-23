@@ -1,5 +1,6 @@
 import { Minus, X } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+import brandLogo from '../assets/brand/wuthering-waves-logo.png';
 
 export type WindowAction = 'minimize' | 'close';
 export type ConnectionState = 'loading' | 'ready' | 'error';
@@ -10,6 +11,10 @@ interface TitleBarProps {
   connection: ConnectionState;
   toolVersion?: string;
   connectionDetail?: string | null;
+  /** Red dot + hint when a newer ww-manager backend is available on PyPI. */
+  hasBackendUpdate?: boolean;
+  backendBusy?: boolean;
+  onOpenBackend?: () => void;
 }
 
 export function TitleBar({
@@ -18,6 +23,9 @@ export function TitleBar({
   connection,
   toolVersion,
   connectionDetail,
+  hasBackendUpdate = false,
+  backendBusy = false,
+  onOpenBackend,
 }: TitleBarProps) {
   let badgeText = '界面预览 · 模拟数据';
   let badgeTone = 'preview';
@@ -28,7 +36,7 @@ export function TitleBar({
         ? `已连接 ww-manager ${toolVersion}`
         : '已连接 ww-manager';
       badgeTone = 'ready';
-      badgeTitle = '已连接到本机 ww-manager；状态与操作均来自真实环境。';
+      badgeTitle = '已连接到本机 ww-manager；点击查看后端状态与更新。';
     } else if (connection === 'error') {
       badgeText = '未连接 · 请检查启动配置';
       badgeTone = 'error';
@@ -39,6 +47,22 @@ export function TitleBar({
       badgeTitle = '正在读取本机 ww-manager 的状态。';
     }
   }
+  if (hasBackendUpdate) {
+    badgeTitle = `有新版本 ww-manager 可用 · ${badgeTitle}`;
+  }
+
+  const badgeClass = `tide-connection preview-badge preview-badge--${badgeTone}${
+    hasBackendUpdate ? ' preview-badge--hasUpdate' : ''
+  }`;
+  const badgeBody = (
+    <>
+      <span className="tide-connection__dot" aria-hidden="true" />
+      <span>{badgeText}</span>
+      {hasBackendUpdate && (
+        <span className="tide-connection__update-dot" aria-label="ww-manager 有新版本" title="ww-manager 有新版本" />
+      )}
+    </>
+  );
 
   return (
     <header className="tide-top" data-tauri-drag-region>
@@ -46,23 +70,35 @@ export function TitleBar({
         <span className="tide-brand__mark">
           <BrandMark size={25} />
         </span>
-        <span className="tide-brand__name">鸣潮</span>
+        <img className="tide-brand__logo" src={brandLogo} alt="鸣潮" draggable={false} />
         <span className="tide-brand__rule" aria-hidden="true" />
         <span className="tide-brand__sub">潮汐驾驶台</span>
       </div>
 
       <div className="tide-top__right" data-tauri-drag-region>
-        <span
-          className={`tide-connection preview-badge preview-badge--${badgeTone}`}
-          data-tauri-drag-region
-          data-connection={badgeTone}
-          role="status"
-          aria-live="polite"
-          title={badgeTitle}
-        >
-          <span className="tide-connection__dot" aria-hidden="true" />
-          <span>{badgeText}</span>
-        </span>
+        {mode === 'native' ? (
+          <button
+            type="button"
+            className={badgeClass}
+            data-connection={badgeTone}
+            title={badgeTitle}
+            disabled={backendBusy}
+            onClick={onOpenBackend}
+          >
+            {badgeBody}
+          </button>
+        ) : (
+          <span
+            className={badgeClass}
+            data-tauri-drag-region
+            data-connection={badgeTone}
+            role="status"
+            aria-live="polite"
+            title={badgeTitle}
+          >
+            {badgeBody}
+          </span>
+        )}
         <div className="tide-window-actions" aria-label="窗口控制">
           <button
             type="button"

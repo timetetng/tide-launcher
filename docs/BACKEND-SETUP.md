@@ -99,4 +99,6 @@ ww --path "D:\Games\Wuthering Waves\Wuthering Waves Game" status
 
 ## 想彻底告别手工配置？
 
-这份文档解决“知道后端去哪装、路径在哪里”的问题，但手工安装 uv 和编辑 `config.ini` 对普通用户仍然偏高门槛。更完整的产品体验需要在后续版本中做首次运行连接向导（浏览选择游戏目录、自动探测 `ww.exe`、保存并诊断）或经朋友确认兼容版本后随安装器分发后端运行时。当前 Release 如实标注为未内置后端，不能把仅下载 exe 描述为开箱即用。
+新版本启动台自带**首次运行向导**：检测到没有后端或没配置游戏目录时会自动弹出，点「一键安装 ww-manager」即可下载 uv 并把 ww-manager 与 Python 3.13 装到 `%LOCALAPPDATA%\WwLauncher\backend`，再通过文件夹选择框选游戏目录并自动写回 `config.ini`。之后检测到 ww-manager 有新版本时，标题栏会出现「更新 ww-manager」按钮，点击即可升级（uv tool 安装走 `uv tool upgrade ww-manager`）。
+
+上面的手工步骤仍然有效，适合想用自己安装的 uv / 自定义目录、或自动安装失败时排查使用。启动器只下载官方 uv 发布包与 PyPI 上的 ww-manager，不会把后端打进 exe，也不是开箱即用的完整安装器。

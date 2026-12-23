@@ -21,7 +21,10 @@ const PROTOCOL_PREFIX: &str = "@@WW_TRANSFER@@";
 #[derive(Clone, Debug, Default)]
 pub struct RunOutcome {
     pub exit_code: Option<i32>,
+    /// The launcher window was closed while the child was running.
     pub interrupted: bool,
+    /// The person pressed Cancel in the UI.
+    pub cancelled: bool,
     pub stalled: bool,
     /// The user asked to enter the game; the resumable transfer was frozen
     /// and its checkpoint kept instead of being treated as an error.
@@ -30,7 +33,11 @@ pub struct RunOutcome {
 
 impl RunOutcome {
     pub fn success(&self) -> bool {
-        self.exit_code == Some(0) && !self.interrupted && !self.stalled && !self.paused
+        self.exit_code == Some(0)
+            && !self.interrupted
+            && !self.cancelled
+            && !self.stalled
+            && !self.paused
     }
 }
 
@@ -244,11 +251,15 @@ fn run_once(
     if !state.register_child(pid) {
         kill_child(&mut child);
         state.clear_child(pid);
-        let paused = state.is_paused();
+        let reason = state.cancel_reason();
+        let paused = reason == Some(CancelReason::Pause);
+        let cancelled = reason == Some(CancelReason::Cancel);
+        let interrupted = reason == Some(CancelReason::Close);
         return Ok(RunOnce {
             outcome: RunOutcome {
                 exit_code: None,
-                interrupted: !paused,
+                interrupted,
+                cancelled,
                 stalled: false,
                 paused,
             },
@@ -269,6 +280,7 @@ fn run_once(
     };
     let mut stalled = false;
     let mut interrupted = false;
+    let mut cancelled = false;
     let mut paused = false;
     let exit_code: Option<i32> = loop {
         while let Ok((kind, text)) = receiver.try_recv() {
@@ -294,6 +306,7 @@ fn run_once(
         if state.is_cancelled() {
             match state.cancel_reason() {
                 Some(CancelReason::Pause) => paused = true,
+                Some(CancelReason::Cancel) => cancelled = true,
                 _ => interrupted = true,
             }
             kill_child(&mut child);
@@ -333,14 +346,25 @@ fn run_once(
         Some(CancelReason::Pause) => {
             paused = true;
             interrupted = false;
+            cancelled = false;
         }
-        Some(CancelReason::Close) => interrupted = true,
+        Some(CancelReason::Close) => {
+            interrupted = true;
+            paused = false;
+            cancelled = false;
+        }
+        Some(CancelReason::Cancel) => {
+            cancelled = true;
+            interrupted = false;
+            paused = false;
+        }
         None => {}
     }
     Ok(RunOnce {
         outcome: RunOutcome {
             exit_code,
             interrupted,
+            cancelled,
             stalled,
             paused,
         },
@@ -382,7 +406,6 @@ pub fn run_ww(
     spec: ResumeSpec,
     stall: Option<Duration>,
 ) -> Result<RunOutcome, String> {
-    state.clear_cancel();
     download::begin_operation(state, spec);
     let first = run_once(
         app, state, action, ww, game_dir, ww_args, stdin_payload, stall, false,

@@ -65,7 +65,8 @@ pub struct OperationResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alert: Option<LaunchAlert>,
     /// Set when the user entered the game and a resumable update download was
-    /// frozen with its progress kept. This is a normal outcome, not an error.
+    /// frozen with its progress kept, or when the person cancelled a resumable
+    /// transfer (progress kept). This is a normal outcome, not an error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused: Option<bool>,
 }
@@ -787,7 +788,9 @@ fn launch_alert(
 }
 
 fn outcome_cancel_message(outcome: &RunOutcome, stall_limit: Duration) -> Option<String> {
-    if outcome.interrupted {
+    if outcome.cancelled {
+        Some("任务已取消。".to_string())
+    } else if outcome.interrupted {
         Some("任务已随窗口关闭而停止。".to_string())
     } else if outcome.stalled {
         Some(format!(
@@ -1152,6 +1155,7 @@ pub fn launch(app: &AppHandle, state: &AppState, request: LaunchRequest) -> Oper
         Ok(guard) => guard,
         Err(message) => return fail_logged(app, ACTION, message, None, None),
     };
+    state.clear_cancel();
     emit_stage(app, ACTION, "checking", 8);
     emit_log(app, ACTION, "检查游戏环境与 ww-manager…", None);
 
@@ -1346,6 +1350,7 @@ pub fn run_sync(app: &AppHandle, state: &AppState) -> OperationResult {
         Ok(guard) => guard,
         Err(message) => return fail_logged(app, ACTION, message, None, None),
     };
+    state.clear_cancel();
     let cfg = config::load();
     emit_log(app, ACTION, "检查游戏环境与 ww-manager…", None);
     let ww = match require_ww(&cfg) {
@@ -1397,6 +1402,25 @@ pub fn run_sync(app: &AppHandle, state: &AppState) -> OperationResult {
             );
         }
     };
+    if outcome.cancelled {
+        let saved = crate::download::pending_download().is_some();
+        let message = if saved {
+            "已取消校验修复，进度已保留"
+        } else {
+            "已取消校验修复"
+        };
+        emit_log(
+            app,
+            ACTION,
+            if saved {
+                "[提示] 已取消校验修复，进度已保留；稍后可以继续上次的下载。"
+            } else {
+                "[提示] 已取消校验修复；尚未产生可保存的进度。"
+            },
+            Some("warn"),
+        );
+        return OperationResult::paused(ACTION, message, finish_status());
+    }
     if let Some(message) = outcome_cancel_message(&outcome, stall) {
         emit_log(app, ACTION, format!("[失败] {message}"), Some("error"));
         return OperationResult::failure(ACTION, message, Some(-1), finish_status());
@@ -1457,6 +1481,7 @@ pub fn run_incremental(
         Ok(guard) => guard,
         Err(message) => return fail_logged(app, action, message, None, None),
     };
+    state.clear_cancel();
     let cfg = config::load();
     emit_log(app, action, "检查游戏环境与 ww-manager…", None);
     let ww = match require_ww(&cfg) {
@@ -1523,16 +1548,42 @@ pub fn run_incremental(
             );
         }
     };
-    if outcome.paused {
+    if outcome.paused || (outcome.cancelled && !is_apply) {
         let saved = crate::download::pending_download().is_some();
-        let message = if saved { "更新已暂停，进度已保留" } else { "更新已暂停" };
-        let log = if saved {
-            "[提示] 更新已暂停，进度已保留；进入游戏不受影响，稍后可从「增量更新」继续，下次打开也会询问是否续传。"
+        let (message, log) = if outcome.cancelled {
+            if saved {
+                (
+                    "已取消预下载，进度已保留",
+                    "[提示] 已取消预下载，进度已保留；稍后可从「增量更新」继续，下次打开也会询问是否续传。",
+                )
+            } else {
+                (
+                    "已取消预下载",
+                    "[提示] 已取消预下载；尚未产生可保存的下载进度。",
+                )
+            }
+        } else if saved {
+            (
+                "更新已暂停，进度已保留",
+                "[提示] 更新已暂停，进度已保留；进入游戏不受影响，稍后可从「增量更新」继续，下次打开也会询问是否续传。",
+            )
         } else {
-            "[提示] 更新已暂停；尚未产生可保存的下载进度。"
+            (
+                "更新已暂停",
+                "[提示] 更新已暂停；尚未产生可保存的下载进度。",
+            )
         };
         emit_log(app, action, log, Some("warn"));
         return OperationResult::paused(action, message, Some(fast_status(state, None)));
+    }
+    if outcome.cancelled {
+        emit_log(
+            app,
+            action,
+            "[提示] 已取消应用增量更新；部分文件可能已改写，稍后可重新应用或运行一次校验修复。",
+            Some("warn"),
+        );
+        return OperationResult::failure(action, "已取消应用增量更新", Some(-1), finish_status());
     }
     if let Some(message) = outcome_cancel_message(&outcome, stall.unwrap_or_default()) {
         emit_log(app, action, format!("[失败] {message}"), Some("error"));
@@ -1592,6 +1643,7 @@ pub fn resume_download(app: &AppHandle, state: &AppState) -> OperationResult {
         Ok(guard) => guard,
         Err(message) => return fail_logged(app, ACTION, message, None, None),
     };
+    state.clear_cancel();
     let cfg = config::load();
     emit_log(app, ACTION, "正在继续上次未完成的下载…", None);
     let ww = match require_ww(&cfg) {
@@ -1707,6 +1759,25 @@ pub fn resume_download(app: &AppHandle, state: &AppState) -> OperationResult {
             );
         }
     };
+    if outcome.cancelled {
+        let saved = crate::download::pending_download().is_some();
+        let message = if saved {
+            "已取消继续下载，进度已保留"
+        } else {
+            "已取消继续下载"
+        };
+        emit_log(
+            app,
+            log_action,
+            format!("[提示] {message}；稍后可以再次继续。"),
+            Some("warn"),
+        );
+        return OperationResult::paused(
+            log_action,
+            message,
+            Some(fast_status(state, hint_target.as_deref())),
+        );
+    }
     if outcome.paused && resume_kind == "incremental-download" {
         let saved = crate::download::pending_download().is_some();
         let message = if saved { "更新已暂停，进度已保留" } else { "更新已暂停" };
@@ -1790,9 +1861,27 @@ pub fn system_action(action: &str) -> ActionResult {
             }
             spawn_opener("notepad.exe", &cfg.config_file, "已用记事本打开启动器配置。")
         }
+        "github" => open_external(GITHUB_REPO_URL, "已在浏览器打开 ww-manager 的 GitHub 项目。"),
         other => ActionResult {
             ok: false,
             message: format!("未知的系统操作：{other}"),
+        },
+    }
+}
+
+fn open_external(url: &str, success: &str) -> ActionResult {
+    #[cfg(windows)]
+    let result = Command::new("explorer.exe").arg(url).spawn();
+    #[cfg(not(windows))]
+    let result = Command::new("xdg-open").arg(url).spawn();
+    match result {
+        Ok(_) => ActionResult {
+            ok: true,
+            message: success.to_string(),
+        },
+        Err(error) => ActionResult {
+            ok: false,
+            message: format!("无法打开浏览器：{error}"),
         },
     }
 }
@@ -1816,4 +1905,420 @@ fn spawn_opener(default_program: &str, target: &Path, success: &str) -> ActionRe
             message: format!("无法启动打开程序：{error}"),
         },
     }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Quality tiers (ww resource) and first-time game download (ww download)      */
+/* -------------------------------------------------------------------------- */
+
+const TIERS_PROBE_SOURCE: &str = include_str!("../resources/ww_tiers_probe.py");
+const TIER_PROBE_TIMEOUT: Duration = Duration::from_secs(90);
+pub const GITHUB_REPO_URL: &str = "https://github.com/timetetng/wutheringwaves-cli-manager";
+const TIER_IDS: [&str; 3] = ["sd", "hd", "uhd"];
+
+/// One quality tier as reported by ww-manager's own resource menu data.
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TierRow {
+    pub tier: String,
+    /// installed / unfinished / unverified / missing
+    pub state: String,
+    #[serde(default)]
+    pub version: String,
+    /// Currently selected default tier.
+    #[serde(default)]
+    pub active: bool,
+    #[serde(default)]
+    pub present: bool,
+    /// True when this tier is installed and matches the current official version.
+    #[serde(default)]
+    pub installed: bool,
+    /// Full size of the tier pack in bytes.
+    #[serde(default)]
+    pub total_size: Option<u64>,
+    /// Bytes still to download for this tier (0 when already installed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download_size: Option<u64>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TierStatus {
+    pub ok: bool,
+    pub error: Option<String>,
+    pub game_dir: String,
+    pub active_tier: String,
+    pub rows: Vec<TierRow>,
+}
+
+#[derive(Deserialize, Default)]
+struct TierProbe {
+    #[serde(default)]
+    ok: bool,
+    #[serde(default)]
+    rows: Vec<TierRow>,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+fn tiers_probe_path() -> Result<PathBuf, String> {
+    let dir = env::temp_dir().join("ww-launcher-tauri");
+    fs::create_dir_all(&dir).map_err(|e| format!("无法创建临时目录：{e}"))?;
+    let path = dir.join("ww_tiers_probe.py");
+    let needs_write = fs::read_to_string(&path)
+        .map(|existing| existing != TIERS_PROBE_SOURCE)
+        .unwrap_or(true);
+    if needs_write {
+        fs::write(&path, TIERS_PROBE_SOURCE).map_err(|e| format!("无法释放档位探测脚本：{e}"))?;
+    }
+    Ok(path)
+}
+
+/// Read the official per-tier manifest + local installation state through
+/// ww-manager's own Python (read-only: no files or records are changed).
+pub fn tier_status() -> TierStatus {
+    let cfg = config::load();
+    let game_dir = match require_game_dir(&cfg) {
+        Ok(path) => path.to_path_buf(),
+        Err(message) => {
+            return TierStatus {
+                error: Some(message),
+                ..TierStatus::default()
+            }
+        }
+    };
+    let game_dir_text = game_dir.to_string_lossy().into_owned();
+    let Some(python) = config::find_ww_python() else {
+        return TierStatus {
+            game_dir: game_dir_text,
+            error: Some("找不到 ww-manager 的 Python 环境，无法读取画质档位。".to_string()),
+            ..TierStatus::default()
+        };
+    };
+    let script = match tiers_probe_path() {
+        Ok(path) => path,
+        Err(message) => {
+            return TierStatus {
+                game_dir: game_dir_text,
+                error: Some(message),
+                ..TierStatus::default()
+            }
+        }
+    };
+    let mut cmd = process::hidden_command(&python);
+    cmd.arg("-X").arg("utf8").arg(&script).arg(&game_dir);
+    cmd.current_dir(&game_dir);
+    let captured = match process::capture(cmd, TIER_PROBE_TIMEOUT) {
+        Ok(captured) => captured,
+        Err(error) => {
+            return TierStatus {
+                game_dir: game_dir_text,
+                error: Some(format!("读取画质档位失败：{error}")),
+                ..TierStatus::default()
+            }
+        }
+    };
+    if captured.exit_code != 0 {
+        let detail = combined_error(&captured);
+        return TierStatus {
+            game_dir: game_dir_text,
+            error: Some(if detail.is_empty() {
+                format!("读取画质档位失败（退出码 {}）。", captured.exit_code)
+            } else {
+                format!("读取画质档位失败：{detail}")
+            }),
+            ..TierStatus::default()
+        };
+    }
+    let probe: TierProbe = match serde_json::from_str(captured.stdout.trim()) {
+        Ok(probe) => probe,
+        Err(error) => {
+            return TierStatus {
+                game_dir: game_dir_text,
+                error: Some(format!("无法解析画质档位数据：{error}")),
+                ..TierStatus::default()
+            }
+        }
+    };
+    if !probe.ok {
+        return TierStatus {
+            game_dir: game_dir_text,
+            error: Some(probe.error.unwrap_or_else(|| "读取画质档位失败。".to_string())),
+            ..TierStatus::default()
+        };
+    }
+    let mut rows = probe.rows;
+    rows.sort_by_key(|row| TIER_IDS.iter().position(|id| *id == row.tier).unwrap_or(usize::MAX));
+    let active_tier = rows
+        .iter()
+        .find(|row| row.active)
+        .map(|row| row.tier.clone())
+        .unwrap_or_default();
+    TierStatus {
+        ok: true,
+        error: None,
+        game_dir: game_dir_text,
+        active_tier,
+        rows,
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TierSwitchRequest {
+    pub tier: String,
+}
+
+/// `ww resource <tier>`: switch to an installed tier or download/verify one.
+pub fn run_tier_switch(
+    app: &AppHandle,
+    state: &AppState,
+    request: TierSwitchRequest,
+) -> OperationResult {
+    const ACTION: &str = "resource-tier";
+    let tier = request.tier.trim().to_ascii_lowercase();
+    if !TIER_IDS.contains(&tier.as_str()) {
+        return fail_logged(app, ACTION, format!("未知的画质档位：{}", request.tier), None, None);
+    }
+    let _guard = match state.try_acquire_kind(ACTION) {
+        Ok(guard) => guard,
+        Err(message) => return fail_logged(app, ACTION, message, None, None),
+    };
+    state.clear_cancel();
+    let cfg = config::load();
+    let ww = match require_ww(&cfg) {
+        Ok(path) => path.to_path_buf(),
+        Err(message) => return fail_logged(app, ACTION, message, None, finish_status()),
+    };
+    let game_dir = match require_game_dir(&cfg) {
+        Ok(path) => path.to_path_buf(),
+        Err(message) => return fail_logged(app, ACTION, message, None, finish_status()),
+    };
+    if !process::running_game_processes().is_empty() {
+        return fail_logged(
+            app,
+            ACTION,
+            "游戏正在运行。切换或下载画质档位会改写游戏文件，请先关闭游戏再操作。",
+            None,
+            finish_status(),
+        );
+    }
+    let tier_label = tier_display(&tier);
+    let args = ww_args(&game_dir, &["resource", &tier]);
+    emit_log(app, ACTION, format!("> ww resource {tier}"), Some("command"));
+    emit_log(
+        app,
+        ACTION,
+        format!("正在准备画质档位 {tier_label}：已安装且同版本会直接切换，否则先下载缺失的资源包…"),
+        None,
+    );
+    let stall = transfer::stall_timeout(90);
+    let spec = ResumeSpec::non_resumable(ACTION, &format!("画质档位：{tier_label}"));
+    let outcome = match transfer::run_ww(
+        app,
+        state,
+        ACTION,
+        &ww,
+        &game_dir,
+        &args,
+        None,
+        spec,
+        Some(stall),
+    ) {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            return fail_logged(
+                app,
+                ACTION,
+                format!("无法执行 ww resource：{error}"),
+                None,
+                finish_status(),
+            )
+        }
+    };
+    if outcome.cancelled {
+        emit_log(
+            app,
+            ACTION,
+            "[提示] 已取消画质档位切换；已下载的资源会保留。",
+            Some("warn"),
+        );
+        return OperationResult::failure(ACTION, "已取消画质档位切换", Some(-1), finish_status());
+    }
+    if let Some(message) = outcome_cancel_message(&outcome, stall) {
+        emit_log(app, ACTION, format!("[失败] {message}"), Some("error"));
+        return OperationResult::failure(ACTION, message, Some(-1), finish_status());
+    }
+    let exit_code = outcome.exit_code.unwrap_or(-1);
+    if exit_code != 0 {
+        let message = format!("画质档位切换未完成（退出码 {exit_code}）。");
+        emit_log(app, ACTION, format!("[失败] {message}"), Some("error"));
+        emit_log(
+            app,
+            ACTION,
+            "[提示] 请查看上方 ww 输出；确认网络与磁盘空间后可以重试。",
+            Some("warn"),
+        );
+        return OperationResult::failure(ACTION, message, Some(exit_code), finish_status());
+    }
+    emit_log(
+        app,
+        ACTION,
+        format!("[完成] 画质档位已切到 {tier_label}。启动游戏时会使用 -krqlv={tier}。"),
+        Some("success"),
+    );
+    OperationResult::success(ACTION, format!("画质档位已切到 {tier_label}"), finish_status())
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameDownloadRequest {
+    pub server: String,
+    pub tier: String,
+}
+
+/// `ww download <server> <tier>`: first-time full client download into the
+/// configured game directory.
+pub fn run_game_download(
+    app: &AppHandle,
+    state: &AppState,
+    request: GameDownloadRequest,
+) -> OperationResult {
+    const ACTION: &str = "game-download";
+    let server = request.server.trim().to_ascii_lowercase();
+    if !SERVER_IDS.contains(&server.as_str()) {
+        return fail_logged(app, ACTION, format!("未知的服务器：{}", request.server), None, None);
+    }
+    let tier = request.tier.trim().to_ascii_lowercase();
+    if !TIER_IDS.contains(&tier.as_str()) {
+        return fail_logged(app, ACTION, format!("未知的画质档位：{}", request.tier), None, None);
+    }
+    let _guard = match state.try_acquire_kind(ACTION) {
+        Ok(guard) => guard,
+        Err(message) => return fail_logged(app, ACTION, message, None, None),
+    };
+    state.clear_cancel();
+    let cfg = config::load();
+    let ww = match require_ww(&cfg) {
+        Ok(path) => path.to_path_buf(),
+        Err(message) => return fail_logged(app, ACTION, message, None, finish_status()),
+    };
+    let Some(game_dir) = cfg.game_dir.clone() else {
+        return fail_logged(
+            app,
+            ACTION,
+            "还没有设置游戏目录：请先在初始化向导里选择要安装游戏的文件夹。",
+            None,
+            finish_status(),
+        );
+    };
+    if let Err(error) = fs::create_dir_all(&game_dir) {
+        return fail_logged(
+            app,
+            ACTION,
+            format!("无法创建游戏目录 {}：{error}", game_dir.display()),
+            None,
+            finish_status(),
+        );
+    }
+    if !process::running_game_processes().is_empty() {
+        return fail_logged(
+            app,
+            ACTION,
+            "游戏正在运行。下载游戏本体会写入游戏目录，请先关闭游戏。",
+            None,
+            finish_status(),
+        );
+    }
+    let server_label = server_name(&server);
+    let tier_label = tier_display(&tier);
+    let args = ww_args(&game_dir, &["download", &server, &tier]);
+    emit_log(app, ACTION, format!("> ww download {server} {tier}"), Some("command"));
+    emit_log(
+        app,
+        ACTION,
+        format!(
+            "开始下载{server_label}游戏本体（{tier_label}）到：{}。文件较多，请保持窗口开启…",
+            game_dir.display()
+        ),
+        None,
+    );
+    let stall = transfer::stall_timeout(90);
+    let spec = ResumeSpec::non_resumable(
+        ACTION,
+        &format!("下载游戏本体：{server_label} · {tier_label}"),
+    );
+    let outcome = match transfer::run_ww(
+        app,
+        state,
+        ACTION,
+        &ww,
+        &game_dir,
+        &args,
+        None,
+        spec,
+        Some(stall),
+    ) {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            return fail_logged(
+                app,
+                ACTION,
+                format!("无法执行 ww download：{error}"),
+                None,
+                finish_status(),
+            )
+        }
+    };
+    if outcome.cancelled {
+        emit_log(
+            app,
+            ACTION,
+            "[提示] 已取消游戏本体下载；已下载的文件会保留，之后可以重试。",
+            Some("warn"),
+        );
+        return OperationResult::failure(ACTION, "已取消游戏本体下载", Some(-1), finish_status());
+    }
+    if let Some(message) = outcome_cancel_message(&outcome, stall) {
+        emit_log(app, ACTION, format!("[失败] {message}"), Some("error"));
+        return OperationResult::failure(ACTION, message, Some(-1), finish_status());
+    }
+    let exit_code = outcome.exit_code.unwrap_or(-1);
+    if exit_code != 0 {
+        let message = format!("游戏本体下载未完成（退出码 {exit_code}）。");
+        emit_log(app, ACTION, format!("[失败] {message}"), Some("error"));
+        emit_log(
+            app,
+            ACTION,
+            "[提示] 请查看上方 ww 输出；已下载的文件会保留，恢复网络后可以重试。",
+            Some("warn"),
+        );
+        return OperationResult::failure(ACTION, message, Some(exit_code), finish_status());
+    }
+    // Remember where the game exe landed so the launcher can start it.
+    let direct = game_dir.join("Wuthering Waves.exe");
+    let nested = game_dir.join("Wuthering Waves Game").join("Wuthering Waves.exe");
+    let (dir_for_cfg, exe_for_cfg) = if direct.is_file() {
+        (game_dir.clone(), direct)
+    } else if nested.is_file() {
+        (game_dir.join("Wuthering Waves Game"), nested)
+    } else {
+        (game_dir.clone(), direct)
+    };
+    if exe_for_cfg.is_file() {
+        let dir_text = dir_for_cfg.to_string_lossy().into_owned();
+        let exe_text = exe_for_cfg.to_string_lossy().into_owned();
+        let _ = config::save_launcher_values(&[
+            ("GameDir", dir_text.as_str()),
+            ("GameExe", exe_text.as_str()),
+        ]);
+    }
+    emit_log(app, ACTION, "[完成] 游戏本体下载完成。", Some("success"));
+    OperationResult::success(
+        ACTION,
+        format!("{server_label}游戏本体已下载完成"),
+        finish_status(),
+    )
 }

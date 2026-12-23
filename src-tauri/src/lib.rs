@@ -4,6 +4,8 @@
 //! the narrow commands below; every process invocation uses fixed programs
 //! and separate arguments (no shell string is ever built from user input).
 
+mod backend;
+mod background;
 mod cleanup;
 mod config;
 mod download;
@@ -13,6 +15,7 @@ mod state;
 mod transfer;
 mod update_plan;
 mod versions;
+mod wallpaper;
 mod ww;
 
 use tauri::{AppHandle, Manager, State};
@@ -105,6 +108,14 @@ async fn pause_download(state: State<'_, AppState>) -> Result<bool, String> {
     blocking(move || download::pause_active(&state)).await
 }
 
+/// Cancel whatever long-running job is active (download, update, predownload,
+/// resource download, backend update, wallpaper fetch).
+#[tauri::command]
+async fn cancel_job(state: State<'_, AppState>) -> Result<bool, String> {
+    let state = state.inner().clone();
+    blocking(move || download::cancel_active(&state) || wallpaper::cancel_fetch(&state)).await
+}
+
 #[tauri::command]
 async fn get_update_reminder() -> Result<reminder::UpdateReminder, String> {
     blocking(reminder::latest).await
@@ -165,8 +176,132 @@ async fn force_kill() -> Result<process::KillResult, String> {
 }
 
 #[tauri::command]
+async fn backend_info() -> Result<backend::BackendInfo, String> {
+    blocking(backend::info).await
+}
+
+#[tauri::command]
+async fn backend_install(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<backend::BackendInfo, String> {
+    let state = state.inner().clone();
+    blocking(move || backend::install(&app, &state)).await?
+}
+
+#[tauri::command]
+async fn backend_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<backend::BackendInfo, String> {
+    let state = state.inner().clone();
+    blocking(move || backend::update(&app, &state)).await?
+}
+
+#[tauri::command]
+async fn pick_game_dir() -> Result<Option<backend::GameDirPick>, String> {
+    blocking(backend::pick_game_dir).await?
+}
+
+#[tauri::command]
+async fn set_game_dir(path: String) -> Result<backend::BackendInfo, String> {
+    blocking(move || backend::set_game_dir(&path)).await?
+}
+
+#[tauri::command]
 async fn get_latest_versions() -> Result<versions::LatestVersions, String> {
     blocking(versions::latest).await
+}
+
+#[tauri::command]
+async fn tier_status() -> Result<ww::TierStatus, String> {
+    blocking(ww::tier_status).await
+}
+
+#[tauri::command]
+async fn run_tier_switch(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ww::TierSwitchRequest,
+) -> Result<ww::OperationResult, String> {
+    let state = state.inner().clone();
+    blocking(move || ww::run_tier_switch(&app, &state, request)).await
+}
+
+#[tauri::command]
+async fn run_game_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ww::GameDownloadRequest,
+) -> Result<ww::OperationResult, String> {
+    let state = state.inner().clone();
+    blocking(move || ww::run_game_download(&app, &state, request)).await
+}
+
+#[tauri::command]
+async fn wallpaper_status() -> Result<wallpaper::WallpaperStatus, String> {
+    blocking(wallpaper::status).await
+}
+
+#[tauri::command]
+async fn wallpaper_fetch(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<wallpaper::WallpaperStatus, String> {
+    let state = state.inner().clone();
+    blocking(move || wallpaper::fetch(&app, &state)).await?
+}
+
+#[tauri::command]
+async fn wallpaper_remove() -> Result<wallpaper::WallpaperStatus, String> {
+    blocking(wallpaper::remove).await?
+}
+
+#[tauri::command]
+async fn background_status() -> Result<background::BackgroundStatus, String> {
+    blocking(background::status).await
+}
+
+#[tauri::command]
+async fn pick_background_dir(
+    app: AppHandle,
+) -> Result<Option<background::BackgroundStatus>, String> {
+    blocking(move || background::pick_dir_and_apply(&app)).await?
+}
+
+#[tauri::command]
+async fn pick_background_file(
+    app: AppHandle,
+) -> Result<Option<background::BackgroundStatus>, String> {
+    blocking(move || background::pick_file_and_apply(&app)).await?
+}
+
+#[tauri::command]
+async fn clear_custom_background() -> Result<background::BackgroundStatus, String> {
+    blocking(background::clear_custom).await?
+}
+
+#[tauri::command]
+async fn set_background_source(source: String) -> Result<background::BackgroundStatus, String> {
+    blocking(move || background::set_source(&source)).await?
+}
+
+#[tauri::command]
+async fn set_background_rotation(
+    mode: String,
+    interval_seconds: u64,
+) -> Result<background::BackgroundStatus, String> {
+    blocking(move || background::set_rotation(&mode, interval_seconds)).await?
+}
+
+#[tauri::command]
+async fn set_fixed_background(key: String) -> Result<(), String> {
+    blocking(move || background::set_fixed_key(&key)).await?
+}
+
+#[tauri::command]
+async fn custom_background_theme(path: String) -> Result<background::WallpaperTheme, String> {
+    blocking(move || background::theme_for(&path)).await?
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -203,6 +338,15 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(AppState::new())
+        .setup(|app| {
+            // Runtime-fetched official wallpapers live under the launcher's
+            // own profile dir; let the webview read only that folder.
+            let _ = app
+                .asset_protocol_scope()
+                .allow_directory(crate::wallpaper::pack_dir(), true);
+            crate::background::allow_saved_scope(app.handle());
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if matches!(
                 event,
@@ -223,6 +367,7 @@ pub fn run() {
             discard_pending_download,
             resume_download,
             pause_download,
+            cancel_job,
             get_update_reminder,
             get_update_plan,
             get_settings,
@@ -233,6 +378,25 @@ pub fn run() {
             system_action,
             force_kill,
             get_latest_versions,
+            backend_info,
+            backend_install,
+            backend_update,
+            pick_game_dir,
+            set_game_dir,
+            tier_status,
+            run_tier_switch,
+            run_game_download,
+            wallpaper_status,
+            wallpaper_fetch,
+            wallpaper_remove,
+            background_status,
+            pick_background_dir,
+            pick_background_file,
+            clear_custom_background,
+            set_background_source,
+            set_background_rotation,
+            set_fixed_background,
+            custom_background_theme,
         ])
         .run(context)
         .expect("error while running 鸣潮启动台");

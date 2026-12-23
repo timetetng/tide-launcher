@@ -324,6 +324,21 @@ pub fn pause_active(state: &AppState) -> bool {
     true
 }
 
+/// Manually cancel the current job (download, update, predownload, resource
+/// download, backend update, ...): mark the cancellation request and kill the
+/// active child process tree. Returns false when no job is running.
+pub fn cancel_active(state: &AppState) -> bool {
+    let pid = state.active_pid();
+    if pid.is_none() && !state.has_active_job() {
+        return false;
+    }
+    state.request_user_cancel();
+    if let Some(pid) = pid {
+        crate::process::terminate_process_tree(pid);
+    }
+    true
+}
+
 fn valid_pending(checkpoint: &DownloadCheckpoint) -> bool {
     if checkpoint.schema != CHECKPOINT_SCHEMA {
         return false;
