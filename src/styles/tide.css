@@ -3655,3 +3655,355 @@ svg use {
     opacity: 0.5;
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Main-surface pre-download menu (left of the launch button)                 */
+/* -------------------------------------------------------------------------- */
+
+.predownload-menu {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.predownload-toggle {
+  min-width: 120px;
+  min-height: 76px;
+  padding: 8px 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgba(var(--tide-rgb), 0.45);
+  border-radius: 16px;
+  background: rgba(var(--tide-rgb), 0.12);
+  color: var(--mist);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 180ms var(--ease-soft), background-color 180ms var(--ease-soft);
+}
+
+.predownload-toggle:hover,
+.predownload-menu.is-open .predownload-toggle {
+  border-color: rgba(var(--tide-rgb), 0.8);
+  background: rgba(var(--tide-rgb), 0.2);
+}
+
+.predownload-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.predownload-toggle__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.predownload-toggle__sub {
+  font-size: 10.5px;
+  color: var(--mist-2);
+}
+
+.predownload-toggle__label {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.predownload-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 30;
+  width: 232px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(var(--panel-strong-rgb), 0.96);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(14px);
+}
+
+.predownload-popover__head {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mist);
+}
+
+.predownload-popover__note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--mist-2);
+}
+
+.predownload-item {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--mist);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  text-align: left;
+}
+
+.predownload-item:hover:not(:disabled) {
+  border-color: rgba(var(--tide-rgb), 0.7);
+}
+
+.predownload-item--primary {
+  border-color: rgba(var(--tide-rgb), 0.6);
+  background: rgba(var(--tide-rgb), 0.18);
+}
+
+.predownload-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* Launch button variant for a missing game install */
+.launch-button--download {
+  border-color: rgba(var(--tide-rgb), 0.55);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Status tier button (opens the tier dialog)                                 */
+/* -------------------------------------------------------------------------- */
+
+.status-tier--button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.status-tier--button:hover:not(:disabled) {
+  border-color: rgba(var(--tide-rgb), 0.7);
+}
+
+.status-tier--button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Top-right connection badge as a button + update dot                        */
+/* -------------------------------------------------------------------------- */
+
+button.tide-connection {
+  cursor: pointer;
+  font-family: inherit;
+}
+
+button.tide-connection:hover:not(:disabled) {
+  border-color: rgba(var(--tide-rgb), 0.6);
+}
+
+.tide-connection__update-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--coral);
+  box-shadow: 0 0 0 3px rgba(var(--coral-rgb), 0.18);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Pack dialogs (backend / tier / game download / wallpaper pack)             */
+/* -------------------------------------------------------------------------- */
+
+.tide-pack-dialog__surface {
+  width: min(520px, calc(100vw - 48px));
+}
+
+.tide-pack-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tide-pack-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+}
+
+.tide-pack-facts > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.tide-pack-facts__wide {
+  grid-column: 1 / -1;
+}
+
+.tide-pack-facts dt {
+  font-size: 11px;
+  color: var(--mist-2);
+}
+
+.tide-pack-facts dd {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--mist);
+}
+
+.tide-pack-facts dd.is-update {
+  color: var(--coral);
+}
+
+.tide-pack-path {
+  word-break: break-all;
+  font-size: 11.5px;
+  color: var(--mist-2);
+}
+
+.tide-pack-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--mist-2);
+}
+
+.tide-pack-error {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--coral);
+}
+
+.tide-pack-dialog__icon-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tier-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tier-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.tier-row.is-active {
+  border-color: rgba(var(--tide-rgb), 0.65);
+  background: rgba(var(--tide-rgb), 0.1);
+}
+
+.tier-row__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tier-row__name {
+  font-size: 13px;
+  color: var(--mist);
+}
+
+.tier-row__meta {
+  font-size: 11.5px;
+  color: var(--mist-2);
+}
+
+.tide-pack-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tide-pack-fieldset legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--mist-2);
+}
+
+.tide-pack-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tide-pack-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--mist);
+  cursor: pointer;
+}
+
+.tide-pack-option.is-selected {
+  border-color: rgba(var(--tide-rgb), 0.7);
+  background: rgba(var(--tide-rgb), 0.14);
+}
+
+.tide-pack-option input {
+  accent-color: var(--tide);
+}
+
+.tide-pack-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tide-pack-progress__bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(var(--mist-rgb), 0.16);
+  overflow: hidden;
+}
+
+.tide-pack-progress__bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--tide);
+  transition: width 200ms linear;
+}
+
+.tide-pack-progress__text {
+  margin: 0;
+  font-size: 11px;
+  color: var(--mist-2);
+  word-break: break-all;
+}

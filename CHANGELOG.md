@@ -1,5 +1,14 @@
 # 更新记录
 
+## 未发布 — 后端自动安装、内置下载与壁纸包（2026-12-23）
+
+- 游戏本体下载：未检测到游戏本体（目录为空或没有 `Wuthering Waves.exe`）时，主界面启动按钮变为「下载游戏」，选择服务器与画质档位后执行 `ww download <server> <tier>`。向导里也允许选择空目录作为下载目标。
+- 画质档位切换：左栏「当前在航」的档位变成按钮，点开读取 `ww resource` 菜单数据，列出 SD/HD/UHD 的状态（当前/已安装/未安装）、版本与占用大小，选择后执行 `ww resource <tier>`。
+- 官方壁纸包进 UI：左下壁纸胶囊新增拉取入口，把官方壁纸下载到 `%LOCALAPPDATA%\WwLauncher\wallpapers`（逐个校验大小和 SHA-256），带进度，下载完立刻替换轮播壁纸，也可一键删除。
+- 后端面板：右上角「已连接 ww-manager」改为可点按钮，打开后查看当前/最新版本与安装来源，可手动「检查更新」、更新到新版，或用 GitHub 按钮打开上游仓库；有新版本时角标带红点。
+- 预下载/更新入口移到主界面启动按钮左侧，点开是小菜单（后台预下载 / 立即下载 / 稍后提醒），不再占用左栏提醒面板。
+- 新增 Tauri 命令：`tier_status`、`run_tier_switch`、`run_game_download`、`wallpaper_status`、`wallpaper_fetch`、`wallpaper_remove`；`system_action` 支持 `github`。
+
 ## 未发布 — 后端自动安装与首次向导（2026-12-23）
 
 - 首次运行向导：检测到没有 ww-manager 后端或没配置游戏目录时，启动后弹出「初始化启动台」。
