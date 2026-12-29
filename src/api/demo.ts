@@ -21,6 +21,8 @@ import type {
   CleanupTarget,
   GameDirPick,
   GameDownloadRequest,
+  GameStatus,
+  GameStateEventListener,
   IncrementalRequest,
   KillResult,
   LatestVersions,
@@ -244,6 +246,12 @@ export function createDemoApi(): LauncherApi {
   let categories = demoCategories();
   const listeners = new Set<RunEventListener>();
   const downloadListeners = new Set<DownloadEventListener>();
+  const gameListeners = new Set<GameStateEventListener>();
+  let gameState: GameStatus = {
+    running: new URLSearchParams(window.location.search).has('simulateGameRunning'),
+    launching: false,
+    stopping: false,
+  };
   let pauseRequested = false;
   let downloadRunning = false;
   let demoPlanApplied = false;
@@ -281,6 +289,10 @@ export function createDemoApi(): LauncherApi {
   };
   const emitDownload = (progress: DownloadProgress) => {
     downloadListeners.forEach((listener) => listener(progress));
+  };
+  const emitGameState = () => {
+    const snapshot = clone(gameState);
+    gameListeners.forEach((listener) => listener(snapshot));
   };
   const demoProgress = (
     action: string,
@@ -679,13 +691,19 @@ export function createDemoApi(): LauncherApi {
       }
       stage(action, 'launching', 74);
       log(action, '正在启动游戏（-krqlv=sd）…');
+      gameState = { ...gameState, launching: true, stopping: false };
+      emitGameState();
       await wait(760);
       if (failAt === 'launch') {
         log(action, '[错误] 游戏启动失败：未能拉起游戏进程（模拟错误）', 'error');
+        gameState = { ...gameState, launching: false };
+        emitGameState();
         return failure(action, '游戏启动失败：未能拉起游戏进程（模拟错误）');
       }
       stage(action, 'done', 100);
       log(action, `[完成] ${name} · 游戏已启动，可以开始游玩了。`, 'success');
+      gameState = { ...gameState, launching: false, running: true };
+      emitGameState();
       return success(action, `${name} · 游戏已启动`);
     },
     async runSync() {
@@ -953,7 +971,36 @@ export function createDemoApi(): LauncherApi {
     },
     async forceKill(): Promise<KillResult> {
       await wait(120);
+      if (gameState.running) {
+        gameState = { running: false, launching: false, stopping: false };
+        emitGameState();
+        return { ok: true, killed: 1, remaining: 0, message: '界面预览：已强制结束游戏进程（模拟）。' };
+      }
       return { ok: true, killed: 0, remaining: 0, message: '界面预览：没有正在运行的游戏进程。' };
+    },
+    async gameStatus(): Promise<GameStatus> {
+      await wait(30);
+      return clone(gameState);
+    },
+    async stopGame(): Promise<OperationResult> {
+      const action = 'stop-game';
+      if (!gameState.running && !gameState.launching) {
+        return success(action, '没有正在运行的游戏进程。');
+      }
+      gameState = { ...gameState, stopping: true };
+      emitGameState();
+      log(action, '[开始] 正在关闭游戏…');
+      await wait(240);
+      gameState = { running: false, launching: false, stopping: false };
+      emitGameState();
+      log(action, '[完成] 已关闭游戏进程（1 个）', 'success');
+      return success(action, '已关闭游戏进程（1 个）');
+    },
+    async listenGameStateEvents(listener: GameStateEventListener): Promise<() => void> {
+      gameListeners.add(listener);
+      return () => {
+        gameListeners.delete(listener);
+      };
     },
     async backendInfo(): Promise<BackendInfo> {
       await wait(80);
