@@ -41,6 +41,7 @@ import type {
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { FullBleedBackdrop } from './components/FullBleedBackdrop';
 import { TitleBar, type ConnectionState, type WindowAction } from './components/TitleBar';
+import { WindowResizeHandles } from './components/WindowResizeHandles';
 import { ToolDialog } from './components/ToolDialog';
 import { SetupDialog } from './components/SetupDialog';
 import { LaunchAlertDialog } from './components/TransferDialogs';
@@ -1639,6 +1640,8 @@ export default function App() {
           />
         </main>
       </div>
+
+      <WindowResizeHandles />
 
       {openTool && (
         <ToolDialog

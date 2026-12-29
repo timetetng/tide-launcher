@@ -1637,7 +1637,7 @@ svg use {
   }
 }
 
-/* Responsive preview (desktop app itself is fixed 1200×820) ---------------- */
+/* Responsive preview (narrow browser preview widths) ---------------------- */
 
 @media (max-width: 980px) {
   .prototype-shell {
@@ -2016,7 +2016,6 @@ svg use {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  pointer-events: none;
 }
 
 .tide-brand {
@@ -2154,6 +2153,84 @@ svg use {
 .tide-window-button--close:hover {
   background: rgba(var(--coral-rgb), 0.14);
   color: var(--coral);
+}
+
+/* Window resize handles -------------------------------------------------- */
+
+.tide-resize-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.tide-resize-handle {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.tide-resize-handle--n {
+  top: 0;
+  left: 8px;
+  right: 8px;
+  height: 5px;
+  cursor: ns-resize;
+}
+
+.tide-resize-handle--s {
+  bottom: 0;
+  left: 8px;
+  right: 8px;
+  height: 5px;
+  cursor: ns-resize;
+}
+
+.tide-resize-handle--e {
+  right: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 5px;
+  cursor: ew-resize;
+}
+
+.tide-resize-handle--w {
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 5px;
+  cursor: ew-resize;
+}
+
+.tide-resize-handle--ne,
+.tide-resize-handle--nw,
+.tide-resize-handle--se,
+.tide-resize-handle--sw {
+  width: 9px;
+  height: 9px;
+}
+
+.tide-resize-handle--ne {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+
+.tide-resize-handle--nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.tide-resize-handle--se {
+  bottom: 0;
+  right: 0;
+  cursor: nwse-resize;
+}
+
+.tide-resize-handle--sw {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
 }
 
 /* Wallpaper reel controls ------------------------------------------------- */
@@ -3516,7 +3593,7 @@ svg use {
   background: rgba(var(--panel-rgb), 0.7);
 }
 
-/* Responsive browser widths (the native desktop frame is fixed 1200×820) --- */
+/* Responsive narrow widths (the native window can shrink to 960 wide) --- */
 
 @media (max-width: 980px) {
   .tide-root .tide-top {
