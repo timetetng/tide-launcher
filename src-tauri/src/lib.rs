@@ -10,6 +10,7 @@ mod cleanup;
 mod config;
 mod dialog;
 mod download;
+mod game;
 mod process;
 mod reminder;
 mod runtime;
@@ -269,8 +270,38 @@ async fn system_action(action: String) -> Result<ww::ActionResult, String> {
 }
 
 #[tauri::command]
-async fn force_kill() -> Result<process::KillResult, String> {
-    blocking(process::force_kill_game_processes).await
+async fn force_kill(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<process::KillResult, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let cfg = config::load();
+        if let Some(game_dir) = cfg.game_dir.as_ref() {
+            runtime::clear_restart_lock(game_dir);
+        }
+        let result = process::force_kill_game_processes();
+        if result.ok {
+            state.game_finish_force_kill();
+            game::emit_status(&app, &state);
+        }
+        result
+    })
+    .await
+}
+
+#[tauri::command]
+fn game_status(state: State<'_, AppState>) -> game::GameStatus {
+    state.inner().game_status()
+}
+
+#[tauri::command]
+async fn stop_game(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ww::OperationResult, String> {
+    let state = state.inner().clone();
+    blocking(move || ww::stop_game(&app, &state)).await
 }
 
 #[tauri::command]
@@ -443,6 +474,10 @@ pub fn run() {
                 .asset_protocol_scope()
                 .allow_directory(crate::wallpaper::pack_dir(), true);
             crate::background::allow_saved_scope(app.handle());
+            crate::game::spawn_monitor(
+                app.handle().clone(),
+                app.state::<AppState>().inner().clone(),
+            );
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -479,6 +514,8 @@ pub fn run() {
             cleanup_delete,
             system_action,
             force_kill,
+            game_status,
+            stop_game,
             get_latest_versions,
             backend_info,
             backend_install,

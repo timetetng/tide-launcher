@@ -9,6 +9,7 @@ import type {
   BackendInfo,
   CacheMode,
   DownloadProgress,
+  GameStatus,
   LaunchAlert,
   LaunchStage,
   LauncherApi,
@@ -149,6 +150,13 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [killConfirmOpen, setKillConfirmOpen] = useState(false);
   const [killBusy, setKillBusy] = useState(false);
+  const [gameState, setGameState] = useState<GameStatus>({
+    running: false,
+    launching: false,
+    stopping: false,
+  });
+  const [stopConfirmOpen, setStopConfirmOpen] = useState(false);
+  const [stopBusy, setStopBusy] = useState(false);
   const [latestVersions, setLatestVersions] = useState<LatestVersions | null>(null);
   const [versionsChecking, setVersionsChecking] = useState(true);
   const [download, setDownload] = useState<DownloadProgress | null>(null);
@@ -255,7 +263,14 @@ export default function App() {
   const downloadActive = download !== null;
   const hardToolJob = toolJob !== null && toolJob !== 'download';
   const operationActive =
-    running || cacheSaving || killBusy || killConfirmOpen || resumeBusy || applyConfirmOpen;
+    running ||
+    cacheSaving ||
+    killBusy ||
+    killConfirmOpen ||
+    stopBusy ||
+    stopConfirmOpen ||
+    resumeBusy ||
+    applyConfirmOpen;
   operationActiveRef.current = operationActive;
   busyRef.current = busy;
   toolJobRef.current = toolJob;
@@ -554,6 +569,7 @@ export default function App() {
     let cancelled = false;
     let unlisten: (() => void) | undefined;
     let unlistenDownload: (() => void) | undefined;
+    let unlistenGame: (() => void) | undefined;
     void refreshLatestVersions();
     void refreshUpdateReminder();
     void refreshUpdatePlan();
@@ -566,6 +582,15 @@ export default function App() {
         unlistenDownload = await api.listenDownloadEvents((progress) => {
           if (!cancelled) handleDownloadEvent(progress);
         });
+        unlistenGame = await api.listenGameStateEvents((next) => {
+          if (!cancelled) setGameState(next);
+        });
+        void api
+          .gameStatus()
+          .then((next) => {
+            if (!cancelled) setGameState(next);
+          })
+          .catch(() => {});
       } catch (error) {
         if (!cancelled) {
           setStatusPhase('error');
@@ -602,6 +627,7 @@ export default function App() {
       cancelled = true;
       unlisten?.();
       unlistenDownload?.();
+      unlistenGame?.();
     };
     // The adapter is stable for the app lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -625,7 +651,19 @@ export default function App() {
 
   const handleLaunch = async (target: ServerId, options?: { forceDirect?: boolean }) => {
     const forceDirect = options?.forceDirect ?? false;
-    if (launchLock.current || busy !== null || cacheSaving || killBusy || killConfirmOpen || hardToolJob) {
+    if (
+      launchLock.current ||
+      busy !== null ||
+      cacheSaving ||
+      killBusy ||
+      killConfirmOpen ||
+      stopBusy ||
+      stopConfirmOpen ||
+      gameState.running ||
+      gameState.launching ||
+      gameState.stopping ||
+      hardToolJob
+    ) {
       return;
     }
     if (downloadActive && status.ok && status.server && target !== status.server) {
@@ -1306,6 +1344,7 @@ export default function App() {
     try {
       const result = await api.forceKill();
       setKillConfirmOpen(false);
+      if (result.ok) setGameState({ running: false, launching: false, stopping: false });
       setLiveMessage(result.message);
       notify(result.message, result.ok ? 'success' : 'error');
     } catch (error) {
@@ -1313,6 +1352,28 @@ export default function App() {
       notify(`强制结束失败：${errorText(error)}`, 'error');
     } finally {
       setKillBusy(false);
+    }
+  };
+
+  const handleStopGame = async () => {
+    if (stopBusy) return;
+    setStopBusy(true);
+    try {
+      const result = await api.stopGame();
+      if (result.status) applyStatus(result.status);
+      if (result.ok) {
+        setGameState({ running: false, launching: false, stopping: false });
+        setLiveMessage(result.message);
+        notify(result.message, 'success');
+      } else {
+        setLiveMessage(result.message);
+        notify(result.message, 'error');
+      }
+    } catch (error) {
+      notify(`关闭游戏失败：${errorText(error)}`, 'error');
+    } finally {
+      setStopBusy(false);
+      setStopConfirmOpen(false);
     }
   };
 
@@ -1420,6 +1481,11 @@ export default function App() {
 
   const handleLaunchSelected = () => {
     if (!selectedServer) return;
+    if (gameState.launching || gameState.stopping || stopBusy) return;
+    if (gameState.running) {
+      setStopConfirmOpen(true);
+      return;
+    }
     void handleLaunch(selectedServer);
   };
 
@@ -1434,6 +1500,8 @@ export default function App() {
     cacheSaving ||
     killBusy ||
     killConfirmOpen ||
+    stopBusy ||
+    stopConfirmOpen ||
     applyConfirmOpen ||
     backendUpdating ||
     packJobActive;
@@ -1445,6 +1513,7 @@ export default function App() {
     openTool !== null ||
     launchAlert !== null ||
     killConfirmOpen ||
+    stopConfirmOpen ||
     applyConfirmOpen;
   const updatePlanVisible = Boolean(
     updatePlan?.available &&
@@ -1491,6 +1560,12 @@ export default function App() {
   let launchMeta: string;
   if (busy) {
     launchMeta = '正在准备游戏环境 · 若辅助工具无响应会弹出保护提示';
+  } else if (gameState.stopping || stopBusy) {
+    launchMeta = '正在关闭游戏 · 请稍候…';
+  } else if (gameState.launching) {
+    launchMeta = '游戏正在启动中 · 若长时间未检测到主进程会提示查看日志';
+  } else if (gameState.running) {
+    launchMeta = '游戏正在运行 · 再次点击启动按钮可关闭游戏';
   } else if (onlySwitch) {
     launchMeta = '只切换，不启动游戏 · 已下载的更新与进度仍会保留';
   } else if (download) {
@@ -1597,6 +1672,9 @@ export default function App() {
             currentServer={status.ok ? status.server : ''}
             selectedServer={selectedServer || 'cn'}
             busy={busy}
+            gameRunning={gameState.running}
+            gameLaunching={gameState.launching}
+            gameStopping={gameState.stopping || stopBusy}
             onlySwitch={onlySwitch}
             status={status}
             latestVersions={latestVersions}
@@ -1662,6 +1740,20 @@ export default function App() {
               setLaunchAlert(null);
               setLaunchAlertTarget(null);
             }
+          }}
+        />
+      )}
+
+      {stopConfirmOpen && (
+        <ConfirmDialog
+          title="关闭游戏？"
+          description="将请求游戏主进程退出，并清除待处理的热补丁重启标记。未保存的游戏进度可能丢失，请确认游戏已妥善退出。"
+          confirmLabel="关闭游戏"
+          busyLabel="正在关闭…"
+          busy={stopBusy}
+          onConfirm={() => void handleStopGame()}
+          onCancel={() => {
+            if (!stopBusy) setStopConfirmOpen(false);
           }}
         />
       )}

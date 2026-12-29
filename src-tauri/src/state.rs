@@ -24,6 +24,8 @@ pub struct AppState {
     active_pid: Arc<Mutex<Option<u32>>>,
     last_server: Arc<Mutex<String>>,
     cached_tool_version: Arc<Mutex<String>>,
+    game: Arc<Mutex<crate::game::GameSession>>,
+    last_launch_request: Arc<Mutex<Option<crate::ww::LaunchRequest>>>,
     pub download: Arc<Mutex<DownloadRuntime>>,
 }
 
@@ -151,6 +153,69 @@ impl AppState {
 
     pub fn cached_tool_version(&self) -> String {
         self.cached_tool_version
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn game_status(&self) -> crate::game::GameStatus {
+        self.game
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .status()
+    }
+
+    pub fn game_begin_launch(&self) {
+        self.game
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .begin_launch(std::time::Instant::now());
+    }
+
+    pub fn game_launch_failed(&self) {
+        self.game
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .launch_failed();
+    }
+
+    pub fn game_begin_stop(&self) {
+        self.game
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .begin_stop();
+    }
+
+    pub fn game_finish_stop(&self, success: bool) {
+        self.game
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .finish_stop(success);
+    }
+
+    pub fn game_finish_force_kill(&self) {
+        self.game
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .finish_force_kill();
+    }
+
+    pub fn game_poll(&self, running: bool) -> crate::game::PollOutcome {
+        self.game
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .poll(running, std::time::Instant::now())
+    }
+
+    pub fn remember_launch_request(&self, request: &crate::ww::LaunchRequest) {
+        *self
+            .last_launch_request
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(request.clone());
+    }
+
+    pub fn last_launch_request(&self) -> Option<crate::ww::LaunchRequest> {
+        self.last_launch_request
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()

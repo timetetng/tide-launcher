@@ -21,7 +21,7 @@ use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SH
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-use crate::config::{self, LauncherConfig, CACHE_MODES, SERVER_IDS};
+use crate::config::{self, LaunchSettings, LauncherConfig, CACHE_MODES, SERVER_IDS};
 use crate::download::ResumeSpec;
 use crate::process::{self, emit_log, emit_stage};
 use crate::state::AppState;
@@ -914,7 +914,13 @@ fn elevation_error(code: u32) -> String {
 /// UAC consent prompt; the game then receives the same working directory and
 /// raw parameter string as the direct launch.
 #[cfg(windows)]
-fn spawn_game_elevated(exe: &Path, game_dir: &Path, parameters: &str) -> Result<(), String> {
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetProcessId(process: *mut core::ffi::c_void) -> u32;
+}
+
+#[cfg(windows)]
+fn spawn_game_elevated(exe: &Path, game_dir: &Path, parameters: &str) -> Result<Option<u32>, String> {
     let verb = wide_nul(std::ffi::OsStr::new("runas"));
     let file = wide_nul(exe.as_os_str());
     let params = wide_nul(std::ffi::OsStr::new(parameters));
@@ -933,18 +939,24 @@ fn spawn_game_elevated(exe: &Path, game_dir: &Path, parameters: &str) -> Result<
         let code = unsafe { GetLastError() };
         return Err(elevation_error(code));
     }
-    if !info.hProcess.is_null() {
+    let pid = if !info.hProcess.is_null() {
+        let pid = unsafe { GetProcessId(info.hProcess) };
         unsafe {
             CloseHandle(info.hProcess);
         }
-    }
-    Ok(())
+        (pid != 0).then_some(pid)
+    } else {
+        None
+    };
+    Ok(pid)
 }
 
 struct SpawnedGame {
     _exe: PathBuf,
     elevated: bool,
     child: Option<std::process::Child>,
+    pid: Option<u32>,
+    log_path: Option<PathBuf>,
 }
 
 #[cfg(not(windows))]
@@ -957,10 +969,14 @@ fn spawn_game(cfg: &LauncherConfig, tier: &str) -> Result<SpawnedGame, String> {
     let settings = config::LaunchSettings::from_config(cfg);
     let mut log = |_line: String| {};
     let spawned = crate::runtime::launch(&settings, game_dir, Some(tier), &mut log)?;
+    let pid = spawned.pid;
+    let log_path = spawned.log_path.clone();
     Ok(SpawnedGame {
         _exe: crate::runtime::game_exe(&game_dir),
         elevated: false,
         child: Some(spawned.child),
+        pid: Some(pid),
+        log_path: Some(log_path),
     })
 }
 
@@ -978,71 +994,56 @@ fn spawn_game(cfg: &LauncherConfig, tier: &str) -> Result<SpawnedGame, String> {
         .as_ref()
         .filter(|p| p.is_dir())
         .ok_or_else(|| "找不到游戏目录。".to_string())?;
+    let log_path = crate::runtime::game_log_path();
+    if let Some(parent) = log_path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("无法创建日志目录：{error}"))?;
+    }
+    let log_file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .map_err(|error| format!("无法写入日志 {}：{error}", log_path.display()))?;
+    let log_stderr = log_file
+        .try_clone()
+        .map_err(|error| format!("无法复制日志句柄：{error}"))?;
     let mut cmd = Command::new(&exe);
     cmd.current_dir(game_dir)
         .arg(format!("-krqlv={tier}"))
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdout(Stdio::from(log_file))
+        .stderr(Stdio::from(log_stderr));
     let extra = cfg.game_args.trim();
     if !extra.is_empty() {
         cmd.raw_arg(format!(" {extra}"));
     }
     match cmd.spawn() {
-        Ok(child) => Ok(SpawnedGame {
-            _exe: exe,
-            elevated: false,
-            child: Some(child),
-        }),
+        Ok(child) => {
+            let pid = child.id();
+            Ok(SpawnedGame {
+                _exe: exe,
+                elevated: false,
+                child: Some(child),
+                pid: Some(pid),
+                log_path: Some(log_path),
+            })
+        }
         Err(error) if error.raw_os_error() == Some(740) => {
             let mut parameters = format!("-krqlv={tier}");
             if !extra.is_empty() {
                 parameters.push(' ');
                 parameters.push_str(extra);
             }
-            spawn_game_elevated(&exe, game_dir, &parameters)?;
+            let pid = spawn_game_elevated(&exe, game_dir, &parameters)?;
             Ok(SpawnedGame {
                 _exe: exe,
                 elevated: true,
                 child: None,
+                pid,
+                log_path: Some(log_path),
             })
         }
         Err(error) => Err(format!("{error}")),
-    }
-}
-
-/// A game process that exits within the grace window is almost always being
-/// blocked or terminated by another tool. This check is skipped for elevated
-/// launches (no child handle is retained after UAC handoff) and can be
-/// disabled for test fixtures through `WW_LAUNCHER_EARLY_EXIT_GRACE_MS=0`.
-fn verify_game_stayed_running(game: &mut SpawnedGame) -> Result<(), String> {
-    let grace_ms = env::var("WW_LAUNCHER_EARLY_EXIT_GRACE_MS")
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .unwrap_or(900);
-    if grace_ms == 0 {
-        return Ok(());
-    }
-    let Some(child) = game.child.as_mut() else {
-        return Ok(());
-    };
-    let deadline = std::time::Instant::now() + Duration::from_millis(grace_ms);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                return Err(format!(
-                    "游戏进程启动后立即退出（退出码 {}）。可能有其他工具拦截或结束了游戏，请检查后重试。",
-                    status.code().unwrap_or(-1)
-                ));
-            }
-            Ok(None) => {
-                if std::time::Instant::now() >= deadline {
-                    return Ok(());
-                }
-                std::thread::sleep(Duration::from_millis(40));
-            }
-            Err(error) => return Err(format!("检查游戏进程状态失败：{error}")),
-        }
     }
 }
 
@@ -1063,9 +1064,16 @@ fn launch_game_after_prepare(
         format!("正在启动游戏（-krqlv={tier}）…"),
         None,
     );
+    if let Some(game_dir) = cfg.game_dir.as_deref() {
+        crate::runtime::clear_restart_lock(game_dir);
+    }
+    state.game_begin_launch();
+    crate::game::emit_status(app, state);
     let mut game = match spawn_game(cfg, &tier) {
         Ok(game) => game,
         Err(error) => {
+            state.game_launch_failed();
+            crate::game::emit_status(app, state);
             let message = format!("游戏启动失败：{error}");
             emit_log(app, action, format!("[错误] {message}"), Some("error"));
             let alert = launch_alert(
@@ -1085,22 +1093,6 @@ fn launch_game_after_prepare(
             );
         }
     };
-    if let Err(reason) = verify_game_stayed_running(&mut game) {
-        emit_log(app, action, format!("[错误] {reason}"), Some("error"));
-        let alert = launch_alert(
-            "游戏启动被其他工具打断",
-            reason.clone(),
-            None,
-            false,
-        );
-        return OperationResult::failure_with_alert(
-            action,
-            reason,
-            None,
-            Some(fast_status(state, Some(target))),
-            alert,
-        );
-    }
     if game.elevated {
         emit_log(
             app,
@@ -1108,6 +1100,9 @@ fn launch_game_after_prepare(
             "[提示] 游戏需要管理员权限，已通过 Windows 提权提示（UAC）启动。",
             Some("warn"),
         );
+    }
+    if let (Some(pid), Some(log_path)) = (game.pid, game.log_path.clone()) {
+        crate::game::spawn_log_tail(app.clone(), log_path, pid);
     }
     if let Some(mut child) = game.child.take() {
         let _ = std::thread::Builder::new()
@@ -1131,6 +1126,15 @@ fn launch_game_after_prepare(
 }
 
 pub fn launch(app: &AppHandle, state: &AppState, request: LaunchRequest) -> OperationResult {
+    let remember = !request.only_switch;
+    let result = launch_inner(app, state, &request);
+    if result.ok && remember {
+        state.remember_launch_request(&request);
+    }
+    result
+}
+
+fn launch_inner(app: &AppHandle, state: &AppState, request: &LaunchRequest) -> OperationResult {
     const ACTION: &str = "launch";
     let target = request.target.trim().to_ascii_lowercase();
     if !SERVER_IDS.contains(&target.as_str()) {
@@ -1403,6 +1407,70 @@ fn require_game_dir<'a>(cfg: &'a LauncherConfig) -> Result<&'a Path, String> {
             Some(path) => format!("找不到游戏目录：{}", path.display()),
             None => "找不到游戏目录，请检查 config.ini 的 GameDir。".to_string(),
         })
+}
+
+pub(crate) fn restart_request(state: &AppState, game_dir: &Path) -> LaunchRequest {
+    let detected = current_server_fast(state, game_dir);
+    let target = if SERVER_IDS.contains(&detected.as_str()) {
+        detected
+    } else {
+        "cn".to_string()
+    };
+    LaunchRequest {
+        target,
+        only_switch: false,
+        force_verify: false,
+        cache_mode: "auto".to_string(),
+        force_direct: false,
+    }
+}
+
+pub fn stop_game(app: &AppHandle, state: &AppState) -> OperationResult {
+    const ACTION: &str = "stop-game";
+    let cfg = config::load();
+    let Some(game_dir) = cfg.game_dir.clone().filter(|path| path.is_dir()) else {
+        return fail_logged(
+            app,
+            ACTION,
+            "找不到游戏目录，无法关闭游戏。",
+            None,
+            Some(fast_status(state, None)),
+        );
+    };
+    let _guard = match state.try_acquire_kind(ACTION) {
+        Ok(guard) => guard,
+        Err(message) => return fail_logged(app, ACTION, message, None, Some(fast_status(state, None))),
+    };
+    state.game_begin_stop();
+    crate::game::emit_status(app, state);
+    emit_log(app, ACTION, "[开始] 正在关闭游戏…", None);
+    let settings = LaunchSettings::from_config(&cfg);
+    let result = crate::runtime::stop_game(&game_dir, &settings);
+    let ok = result.is_ok();
+    state.game_finish_stop(ok);
+    crate::game::emit_status(app, state);
+    match result {
+        Ok(count) => {
+            let message = if count == 0 {
+                "没有正在运行的游戏进程。".to_string()
+            } else {
+                format!("已关闭游戏进程（{count} 个）")
+            };
+            emit_stage(app, ACTION, "done", 100);
+            emit_log(app, ACTION, format!("[完成] {message}"), Some("success"));
+            OperationResult::success(ACTION, message, Some(fast_status(state, None)))
+        }
+        Err(error) => {
+            let message = format!("关闭游戏失败：{error}");
+            emit_log(app, ACTION, format!("[失败] {message}"), Some("error"));
+            OperationResult::failure(
+                ACTION,
+                message,
+                Some(-1),
+                Some(fast_status(state, None)),
+            )
+        }
+    }
 }
 
 pub fn run_sync(app: &AppHandle, state: &AppState) -> OperationResult {

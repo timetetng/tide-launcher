@@ -445,6 +445,9 @@ interface TideHelmProps {
   currentServer: ServerId | '';
   selectedServer: ServerId;
   busy: BusyState | null;
+  gameRunning: boolean;
+  gameLaunching: boolean;
+  gameStopping: boolean;
   onlySwitch: boolean;
   status: StatusInfo;
   latestVersions: LatestVersions | null;
@@ -566,6 +569,9 @@ export function TideHelm({
   currentServer,
   selectedServer,
   busy,
+  gameRunning,
+  gameLaunching,
+  gameStopping,
   onlySwitch,
   status,
   latestVersions,
@@ -590,14 +596,31 @@ export function TideHelm({
   const selected = serverById(selectedServer);
   const selectedName = selected?.name ?? selectedServer;
   const busyLabel = busy ? (onlySwitch ? '正在切换…' : '正在启动…') : '';
-  const launchLabel = busy ? busyLabel : onlySwitch ? '只切换服务器' : '进入游戏';
-  const launchDisabled = locked || !status.ok || !selected;
+  const launchBusy = busy !== null || gameLaunching || gameStopping;
+  const launchLabel = busy
+    ? busyLabel
+    : gameStopping
+      ? '正在关闭…'
+      : gameLaunching
+        ? '正在启动…'
+        : gameRunning
+          ? '关闭游戏'
+          : onlySwitch
+            ? '只切换服务器'
+            : '进入游戏';
+  const launchDisabled = locked || !status.ok || !selected || gameLaunching || gameStopping;
   const statusVersion = status.ok ? status.version : '版本未知';
   const launchSub = busy
     ? `${selectedName} · ${statusVersion}`
-    : onlySwitch
-      ? `${selectedName} · 不启动游戏`
-      : `${selectedName} · ${statusVersion}`;
+    : gameStopping
+      ? `${selectedName} · 正在退出`
+      : gameLaunching
+        ? `${selectedName} · 等待主进程`
+        : gameRunning
+          ? `${selectedName} · 运行中`
+          : onlySwitch
+            ? `${selectedName} · 不启动游戏`
+            : `${selectedName} · ${statusVersion}`;
 
   return (
     <section className="helm tide-helm" aria-label="启动台控制">
@@ -751,7 +774,7 @@ export function TideHelm({
           type="button"
           className="launch-button"
           id="launchButton"
-          aria-busy={busy !== null}
+          aria-busy={launchBusy}
           disabled={launchDisabled}
           onClick={onLaunch}
         >
@@ -760,7 +783,7 @@ export function TideHelm({
             <span className="launch-button__label">{launchLabel}</span>
           </span>
           <span className="launch-button__icon" aria-hidden="true">
-            {busy ? (
+            {launchBusy ? (
               <LoaderCircle className="spin" size={19} strokeWidth={1.9} />
             ) : (
               <ArrowUpRight size={19} strokeWidth={1.9} />
