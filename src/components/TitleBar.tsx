@@ -65,8 +65,8 @@ export function TitleBar({
   );
 
   return (
-    <header className="tide-top" data-tauri-drag-region>
-      <div className="tide-brand" data-tauri-drag-region>
+    <header className="tide-top" data-tauri-drag-region="deep">
+      <div className="tide-brand">
         <span className="tide-brand__mark">
           <BrandMark size={25} />
         </span>
@@ -75,7 +75,7 @@ export function TitleBar({
         <span className="tide-brand__sub">潮汐驾驶台</span>
       </div>
 
-      <div className="tide-top__right" data-tauri-drag-region>
+      <div className="tide-top__right">
         {mode === 'native' ? (
           <button
             type="button"
@@ -90,7 +90,6 @@ export function TitleBar({
         ) : (
           <span
             className={badgeClass}
-            data-tauri-drag-region
             data-connection={badgeTone}
             role="status"
             aria-live="polite"
