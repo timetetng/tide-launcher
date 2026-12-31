@@ -277,6 +277,8 @@ export interface UpdateReminder {
   tier: string;
   commonVersion: string;
   tierVersion?: string;
+  releaseKind: 'patch' | 'minor' | 'major' | 'unknown';
+  applyPolicy: 'immediate' | 'wait_until_maintenance' | 'none';
   suppressedReason: string | null;
 }
 
@@ -291,6 +293,8 @@ export interface UpdatePlan {
   available: boolean;
   ready: boolean;
   predownload: boolean;
+  releaseKind: '' | 'patch' | 'minor' | 'major' | 'unknown';
+  applyPolicy: '' | 'immediate' | 'wait_until_maintenance' | 'none';
   server: string;
   tier: string;
   targetVersion: string;

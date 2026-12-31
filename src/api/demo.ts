@@ -169,6 +169,8 @@ function demoUpdateReminder(): UpdateReminder {
     tier: 'sd',
     commonVersion: '3.8.0',
     tierVersion: '3.8.0',
+    releaseKind: 'unknown',
+    applyPolicy: 'none',
     suppressedReason: 'unavailable',
   };
   if (mode === 'predownload') {
@@ -177,10 +179,12 @@ function demoUpdateReminder(): UpdateReminder {
       available: true,
       isPredownload: true,
       targetVersion: '3.9.0',
-      title: '[鸣潮] 3.9.0 可下载增量包！',
+      title: '[鸣潮] 3.9.0 有可用更新！',
       body: `使用 ww predownload 下载\n${DEMO_SCHEDULE_LINES.join('\n')}`,
       scheduleLines: [...DEMO_SCHEDULE_LINES],
       signature: 'cn|sd|3.8.0->3.9.0|3.8.0->3.9.0|predownload',
+      releaseKind: 'minor',
+      applyPolicy: 'wait_until_maintenance',
       checkedAt,
       suppressedReason: null,
     };
@@ -191,10 +195,12 @@ function demoUpdateReminder(): UpdateReminder {
       available: true,
       isPredownload: false,
       targetVersion: '3.8.1',
-      title: '[鸣潮] 3.8.1 可下载增量包！',
+      title: '[鸣潮] 3.8.1 有可用更新！',
       body: '使用 ww predownload 下载',
       scheduleLines: [],
       signature: 'cn|sd|3.8.0->3.8.1|3.8.0->3.8.1|formal',
+      releaseKind: 'patch',
+      applyPolicy: 'immediate',
       checkedAt,
       suppressedReason: null,
     };
@@ -208,6 +214,8 @@ function demoUpdatePlan(): UpdatePlan {
     available: false,
     ready: false,
     predownload: false,
+    releaseKind: '',
+    applyPolicy: '',
     server: 'cn',
     tier: 'sd',
     targetVersion: '',
@@ -216,18 +224,21 @@ function demoUpdatePlan(): UpdatePlan {
     packs: [],
     error: null,
   };
-  if (mode === 'ready' || mode === 'formal' || mode === 'unready') {
+  if (mode === 'ready' || mode === 'formal' || mode === 'unready' || mode === 'stale-formal') {
+    const target = mode === 'formal' || mode === 'stale-formal' ? '3.8.1' : '4.0.0';
     return {
       ...base,
       available: true,
       ready: mode !== 'unready',
       predownload: mode !== 'formal',
-      targetVersion: mode === 'formal' ? '3.8.1' : '4.0.0',
+      releaseKind: target === '3.8.1' ? 'patch' : 'major',
+      applyPolicy: mode === 'formal' || mode === 'stale-formal' ? 'immediate' : 'wait_until_maintenance',
+      targetVersion: target,
       fromVersion: '3.8.0',
-      toVersion: mode === 'formal' ? '3.8.1' : '4.0.0',
+      toVersion: target,
       packs: [
-        { name: 'common', fromVersion: '3.8.0', toVersion: mode === 'formal' ? '3.8.1' : '4.0.0' },
-        { name: 'sd', fromVersion: '3.8.0', toVersion: mode === 'formal' ? '3.8.1' : '4.0.0' },
+        { name: 'common', fromVersion: '3.8.0', toVersion: target },
+        { name: 'sd', fromVersion: '3.8.0', toVersion: target },
       ],
     };
   }
@@ -262,7 +273,7 @@ export function createDemoApi(): LauncherApi {
     return {
       schema: 1,
       action: 'incremental-download',
-      label: '增量更新包下载',
+      label: '下载更新',
       target: null,
       cacheMode: null,
       forceVerify: false,
@@ -270,7 +281,7 @@ export function createDemoApi(): LauncherApi {
       savedAtMs: Date.now() - 60000,
       progress: {
         action: 'incremental-download',
-        label: '增量更新包下载',
+        label: '下载更新',
         completedBytes: completed,
         totalBytes: total,
         speedBps: 0,
@@ -719,20 +730,20 @@ export function createDemoApi(): LauncherApi {
     async runIncremental(request: IncrementalRequest) {
       const isApply = request.mode === 'apply';
       const action = isApply ? 'incremental-apply' : 'incremental-download';
-      if (isApply && !request.confirmed) return failure(action, '应用增量更新需要先在界面确认。');
+      if (isApply && !request.confirmed) return failure(action, '应用更新需要先在界面确认。');
       log(action, '检查游戏环境与 ww-manager…');
       await wait(300);
       log(action, isApply ? '> ww predownload --apply' : '> ww predownload', 'command');
       if (isApply) {
-        log(action, '已在界面确认，正在应用已下载的增量包（演示）…');
+        log(action, '已在界面确认，正在应用已下载的更新（演示）…');
         await wait(1500);
         demoPlanApplied = true;
-        log(action, '[完成] 增量更新已应用。建议接着运行一次「校验修复」核对文件（演示）。', 'success');
-        return success(action, '增量更新已应用，建议随后做一次校验修复（演示）');
+        log(action, '[完成] 更新已应用。建议接着运行一次「校验修复」核对文件（演示）。', 'success');
+        return success(action, '更新已应用，建议随后做一次校验修复（演示）');
       }
-      log(action, '正在下载增量包；只写入下载缓存，不改动游戏文件（演示）…');
+      log(action, '正在下载更新；只写入下载缓存，不改动游戏文件（演示）…');
       const total = 268435456;
-      const label = '增量更新包下载';
+      const label = '下载更新';
       let completed = 0;
       downloadRunning = true;
       pauseRequested = false;
@@ -753,8 +764,8 @@ export function createDemoApi(): LauncherApi {
         pauseRequested = false;
       }
       pendingDownload = null;
-      log(action, '[完成] 增量更新包下载完成，可稍后在「增量更新」里选择应用（演示）。', 'success');
-      return success(action, '增量更新包下载完成，可稍后应用（演示）');
+      log(action, '[完成] 下载更新完成，可稍后在「手动处理更新」里选择应用（演示）。', 'success');
+      return success(action, '下载更新完成，可稍后应用（演示）');
     },
     async getPendingDownload() {
       await wait(60);
@@ -779,6 +790,8 @@ export function createDemoApi(): LauncherApi {
         available: false,
         ready: false,
         predownload: false,
+        releaseKind: '',
+        applyPolicy: '',
         server: 'cn',
         tier: 'sd',
         targetVersion: '',
@@ -796,7 +809,7 @@ export function createDemoApi(): LauncherApi {
       const start = saved.completedBytes;
       pendingDownload = null;
       if (action === 'incremental-download') {
-        const label = saved.label || '增量更新包下载';
+        const label = saved.label || '下载更新';
         let completed = start;
         downloadRunning = true;
         pauseRequested = false;
@@ -816,7 +829,7 @@ export function createDemoApi(): LauncherApi {
           downloadRunning = false;
           pauseRequested = false;
         }
-        return success(action, '上次的增量更新包下载已继续并完成，可稍后应用（演示）');
+        return success(action, '上次的更新下载已继续并完成，可稍后应用（演示）');
       }
       for (let step = 1; step <= 8; step += 1) {
         await wait(130);
@@ -830,7 +843,7 @@ export function createDemoApi(): LauncherApi {
           ),
         );
       }
-      return success(action, '上次的增量更新包下载已继续并完成，可稍后应用（演示）');
+      return success(action, '上次的更新下载已继续并完成，可稍后应用（演示）');
     },
     async getSettings(): Promise<SettingsPayload> {
       await wait(140);

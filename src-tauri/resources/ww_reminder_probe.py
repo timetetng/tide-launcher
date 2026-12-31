@@ -51,7 +51,49 @@ def _payload(context: Any = None, reason: Optional[str] = None) -> Dict[str, Any
         "tier": getattr(context, "tier", "") or "",
         "commonVersion": getattr(context, "common_version", "") or "",
         "tierVersion": getattr(context, "tier_version", "") or "",
+        "releaseKind": "unknown",
+        "applyPolicy": "none",
         "suppressedReason": reason,
+    }
+
+
+def _canonical_metadata(
+    ir: Any,
+    context: Any,
+    entry: Dict[str, Any],
+    now: float,
+    maintenance_end: Optional[float],
+) -> Dict[str, str]:
+    """Recompute live apply policy while reusing upstream release classification."""
+    signature = entry.get("signature") if isinstance(entry.get("signature"), str) else ""
+    target = entry.get("target_version") if isinstance(entry.get("target_version"), str) else ""
+    recorded_predownload = entry.get("predownload")
+    is_predownload = (
+        recorded_predownload
+        if isinstance(recorded_predownload, bool)
+        else signature.endswith("|predownload")
+    )
+    release_kind = entry.get("release_kind")
+    if not isinstance(release_kind, str) or not release_kind:
+        classify = getattr(ir, "classify_release_kind", None)
+        release_kind = (
+            classify(getattr(context, "common_version", "") or "", target)
+            if classify is not None
+            else "unknown"
+        )
+    policy_fn = getattr(ir, "update_apply_policy", None)
+    if policy_fn is not None:
+        apply_policy = policy_fn(is_predownload, maintenance_end, now)
+    else:
+        apply_policy = (
+            "wait_until_maintenance"
+            if is_predownload and (maintenance_end is None or now < maintenance_end)
+            else "immediate"
+        )
+    return {
+        "releaseKind": release_kind,
+        "applyPolicy": apply_policy,
+        "predownload": is_predownload,
     }
 
 
@@ -68,12 +110,15 @@ def _result_from_entry(
     context: Any,
     schedule_lines: List[str],
     detection_allowed: bool,
+    now: float,
+    maintenance_end: Optional[float],
 ) -> Dict[str, Any]:
     """Turn one upstream cache entry into the probe payload.
 
     Formal bundles are returned regardless of the maintenance-window gate;
     predownload bundles still require upstream's ``_detection_allowed``.
     """
+    from ww_manager.commands import incremental_reminder as ir
     from ww_manager.ui.reminder import incremental_reminder_text
 
     result = _payload(context)
@@ -87,10 +132,13 @@ def _result_from_entry(
     signature = signature if isinstance(signature, str) else ""
     target = entry.get("target_version")
     target = target if isinstance(target, str) else ""
-    is_predownload = signature.endswith("|predownload")
+    metadata = _canonical_metadata(ir, context, entry, now, maintenance_end)
+    is_predownload = metadata["predownload"]
     result["signature"] = signature
     result["targetVersion"] = target
     result["isPredownload"] = is_predownload
+    result["releaseKind"] = metadata["releaseKind"]
+    result["applyPolicy"] = metadata["applyPolicy"]
     if is_predownload and not detection_allowed:
         result["suppressedReason"] = "predownload-window"
         return result
@@ -123,13 +171,27 @@ def _run_probe(game_folder: Path, now: Optional[float] = None) -> Dict[str, Any]
     if context is None:
         return _payload(reason="no-context")
 
+    current = time.time() if now is None else float(now)
+
     try:
         if ir._has_pending_plan(context):
-            return _payload(context, "pending-plan")
+            result = _payload(context, "pending-plan")
+            plan_metadata = getattr(ir, "plan_update_metadata", None)
+            if plan_metadata is not None:
+                schedule_cache = ir._load_schedule_cache(ir._schedule_cache_file())
+                schedule_hint = ir._schedule_hint_from_cache(schedule_cache, context)
+                maintenance_end = getattr(schedule_hint, "maintenance_end", None)
+                if not isinstance(maintenance_end, (int, float)):
+                    maintenance_end = None
+                metadata = plan_metadata(Path(game_folder), context.tier, maintenance_end, current)
+                if isinstance(metadata, dict):
+                    result["targetVersion"] = metadata.get("target_version", "")
+                    result["isPredownload"] = bool(metadata.get("predownload"))
+                    result["releaseKind"] = metadata.get("release_kind") or "unknown"
+                    result["applyPolicy"] = metadata.get("apply_policy") or "none"
+            return result
     except Exception:
         pass
-
-    current = time.time() if now is None else float(now)
 
     # Same upstream schedule cache and refresh policy (24h calendar retry,
     # 6h notice retry, latest valid notice or calendar window).
@@ -152,7 +214,11 @@ def _run_probe(game_folder: Path, now: Optional[float] = None) -> Dict[str, Any]
 
     detection_allowed = ir._detection_allowed(window, notice, current)
     anchor = ir._predownload_time(notice) if window is not None else None
-    schedule_lines = ir.schedule_hint_lines(ir._schedule_hint_from_cache(schedule_cache, context))
+    schedule_hint = ir._schedule_hint_from_cache(schedule_cache, context)
+    schedule_lines = ir.schedule_hint_lines(schedule_hint)
+    maintenance_end = getattr(schedule_hint, "maintenance_end", None)
+    if not isinstance(maintenance_end, (int, float)):
+        maintenance_end = None
 
     cache_path = ir._cache_file()
     cache = ir._load_cache(cache_path)
@@ -167,7 +233,9 @@ def _run_probe(game_folder: Path, now: Optional[float] = None) -> Dict[str, Any]
         cached_predownload = entry.get("available") is True and signature.endswith("|predownload")
         anchor_ok = (not cached_predownload) or ir._is_fresh(entry, current, anchor)
         if not cached_predownload or anchor_ok:
-            return _result_from_entry(entry, context, schedule_lines, detection_allowed)
+            return _result_from_entry(
+                entry, context, schedule_lines, detection_allowed, current, maintenance_end
+            )
 
     # Upstream retry cooldown: a recent failed/in-flight attempt is not repeated.
     if ir._recent_attempt(entry, current):
@@ -200,10 +268,13 @@ def _run_probe(game_folder: Path, now: Optional[float] = None) -> Dict[str, Any]
         checked["available"] = False
         checked["signature"] = ""
         checked["target_version"] = ""
+        checked["predownload"] = False
+        checked["release_kind"] = "unknown"
+        checked["apply_policy"] = "none"
         checked.pop("notified_signature", None)
         entries[context.key] = checked
         ir._save_cache(cache_path, cache)
-        return _result_from_entry(checked, context, schedule_lines, detection_allowed)
+        return _result_from_entry(checked, context, schedule_lines, detection_allowed, current, maintenance_end)
 
     # Reuse upstream's exact signature / target version helpers so the cache
     # entry remains compatible with ww-manager's own terminal reminder.
@@ -212,9 +283,15 @@ def _run_probe(game_folder: Path, now: Optional[float] = None) -> Dict[str, Any]
     checked["available"] = True
     checked["signature"] = signature
     checked["target_version"] = target_version
+    update_metadata = getattr(ir, "update_metadata", None)
+    if update_metadata is not None and selected is not None:
+        metadata = update_metadata(context, selected, maintenance_end, current)
+        checked["predownload"] = bool(metadata.get("predownload"))
+        checked["release_kind"] = metadata.get("release_kind") or "unknown"
+        checked["apply_policy"] = metadata.get("apply_policy") or "none"
     entries[context.key] = checked
     ir._save_cache(cache_path, cache)
-    return _result_from_entry(checked, context, schedule_lines, detection_allowed)
+    return _result_from_entry(checked, context, schedule_lines, detection_allowed, current, maintenance_end)
 
 
 def probe(game_folder: Path, now: Optional[float] = None) -> Dict[str, Any]:

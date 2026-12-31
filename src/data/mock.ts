@@ -73,8 +73,8 @@ export const TOOLS: ToolMeta[] = [
   },
   {
     id: 'incremental',
-    title: '增量更新',
-    subtitle: '下载 / 应用增量包',
+    title: '游戏更新',
+    subtitle: '下载 / 应用更新包',
     dialogSubtitle: '下载只写入缓存；应用前请先关闭游戏。',
   },
   {

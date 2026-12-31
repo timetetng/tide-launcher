@@ -13,12 +13,30 @@ import type {
   UpdateReminder,
 } from '../api/types';
 import { formatBytes, formatEta, formatSpeed } from './TransferDialogs';
+import { planPredownloadCopy, reminderPredownloadCopy } from './updateCopy';
 
 export function progressPercent(progress: DownloadProgress): number {
   if (progress.totalBytes > 0) {
     return Math.max(0, Math.min(100, (progress.completedBytes / progress.totalBytes) * 100));
   }
   return Math.max(0, Math.min(100, progress.percent || 0));
+}
+
+export function isPlanPredownload(
+  plan: UpdatePlan | null | undefined,
+  reminder: UpdateReminder | null | undefined,
+): boolean {
+  if (!plan?.predownload) return false;
+  if (
+    reminder &&
+    reminder.targetVersion === plan.targetVersion &&
+    (reminder.available || reminder.applyPolicy)
+  ) {
+    if (reminder.applyPolicy) return reminder.applyPolicy === 'wait_until_maintenance';
+    return reminder.isPredownload;
+  }
+  if (plan.applyPolicy) return plan.applyPolicy === 'wait_until_maintenance';
+  return true;
 }
 
 interface DownloadProps {
@@ -50,7 +68,7 @@ export function TideDownloadPanel({ progress, onCancel }: DownloadProps) {
               <Download size={15} strokeWidth={1.9} />
             )}
           </span>
-          <span>{progress.label || '增量更新包下载'}</span>
+          <span>{progress.label || '下载更新'}</span>
         </span>
         <span className={`panel-percent download-popover__percent${determinate ? '' : ' is-quiet'}`}>
           {percentLabel}
@@ -209,7 +227,8 @@ export function TideUpdatePromptPanel({
   onStart,
   onLater,
 }: UpdatePromptProps) {
-  const kindLabel = reminder.isPredownload ? '大版本预下载' : '版本更新';
+  const predownload = reminderPredownloadCopy(reminder);
+  const kindLabel = predownload ? '大版本预下载' : '版本更新';
   const scheduleLines = Array.isArray(reminder.scheduleLines)
     ? reminder.scheduleLines.filter((line) => typeof line === 'string' && line.trim().length > 0)
     : [];
@@ -233,12 +252,12 @@ export function TideUpdatePromptPanel({
         <span className="update-version">{target}</span>
       </div>
       <h2 className="update-prompt__title" id="update-reminder-title">
-        {reminder.title || (reminder.isPredownload ? '大版本可预下载' : '发现可用更新')}
+        {reminder.title || (predownload ? '大版本可预下载' : '发现可用更新')}
       </h2>
       <p className="update-prompt__copy">
-        {reminder.isPredownload
-          ? `${target} 增量包已可预下载。当前版本仍可正常进入游戏；下载只会写入更新缓存，不会改动当前游戏文件。`
-          : `${target} 增量包已可下载。可以现在更新，也可以先进入游戏；下载只会写入更新缓存。`}
+        {predownload
+          ? `${target} 更新已可预下载。当前版本仍可正常进入游戏；下载只会写入更新缓存，不会改动当前游戏文件。`
+          : `${target} 更新已可下载。可以现在更新，也可以先进入游戏；下载只会写入更新缓存。`}
       </p>
       {scheduleLines.length > 0 && (
         <ul className="update-schedule update-reminder__schedule" aria-label="下一版本日程">
@@ -254,7 +273,7 @@ export function TideUpdatePromptPanel({
           disabled={busy}
           onClick={onStart}
         >
-          {reminder.isPredownload ? '后台预下载' : '立即下载'}
+          {predownload ? '后台预下载' : '立即下载'}
         </button>
         <button
           type="button"
@@ -281,6 +300,7 @@ interface ReadyProps {
 
 /** A real, ready-to-apply plan read from ww-manager's own plan.json. */
 export function TideReadyPanel({ plan, busy = false, onInstall, onLater }: ReadyProps) {
+  const predownload = planPredownloadCopy(plan);
   const target = plan.targetVersion || '新版本';
   const from = plan.fromVersion || '当前版本';
   return (
@@ -302,10 +322,10 @@ export function TideReadyPanel({ plan, busy = false, onInstall, onLater }: Ready
         <span className="update-version">{target}</span>
       </div>
       <h2 className="update-prompt__title" id="ready-title">
-        {target} {plan.predownload ? '预下载已完成' : '更新已下载'}
+        {target} {predownload ? '预下载已完成' : '更新已下载'}
       </h2>
       <p className="resume-copy" id="readyCopy">
-        {plan.predownload
+        {predownload
           ? '更新内容已下载到本机。版本正式开放后、关闭游戏时即可安装，当前版本仍可正常游玩。'
           : '更新内容已下载到本机。关闭游戏后即可安装，当前版本仍可正常进入游戏。'}
       </p>
@@ -333,7 +353,9 @@ export function TideReadyPanel({ plan, busy = false, onInstall, onLater }: Ready
         </button>
       </div>
       <p id="readyNote" className="panel-note">
-        安装前会先确认游戏已关闭；不会在进入游戏时强制安装，也不会自动应用预下载。
+        {predownload
+          ? '安装前会先确认游戏已关闭；不会在进入游戏时强制安装，也不会自动应用预下载。'
+          : '安装前会先确认游戏已关闭。'}
       </p>
     </section>
   );

@@ -1193,7 +1193,7 @@ fn launch_inner(app: &AppHandle, state: &AppState, request: &LaunchRequest) -> O
             emit_log(
                 app,
                 ACTION,
-                "增量下载进行中：直接启动当前服务器，不等待 ww-manager。",
+                "更新下载进行中：直接启动当前服务器，不等待 ww-manager。",
                 None,
             );
         } else {
@@ -1591,7 +1591,7 @@ pub fn run_incremental(
             return fail_logged(
                 app,
                 "incremental",
-                format!("未知的增量更新操作：{other}"),
+                format!("未知的更新操作：{other}"),
                 None,
                 None,
             );
@@ -1601,7 +1601,7 @@ pub fn run_incremental(
         return fail_logged(
             app,
             action,
-            "应用增量更新会修改游戏文件，需要先在界面确认。",
+            "应用更新会修改游戏文件，需要先在界面确认。",
             None,
             finish_status(),
         );
@@ -1625,7 +1625,7 @@ pub fn run_incremental(
         return fail_logged(
             app,
             action,
-            "游戏正在运行。应用增量更新会修改游戏文件，请先关闭游戏。（只下载增量包不需要关闭游戏。）",
+            "游戏正在运行。应用更新会修改游戏文件，请先关闭游戏。（只下载更新不需要关闭游戏。）",
             None,
             finish_status(),
         );
@@ -1633,10 +1633,10 @@ pub fn run_incremental(
 
     let (args, spec, stall, payload) = if is_apply {
         emit_log(app, action, "> ww predownload --apply", Some("command"));
-        emit_log(app, action, "已在界面确认，正在应用已下载的增量包…", None);
+        emit_log(app, action, "已在界面确认，正在应用已下载的更新…", None);
         (
             ww_args(&game_dir, &["predownload", "--apply"]),
-            ResumeSpec::non_resumable(action, "应用增量更新"),
+            ResumeSpec::non_resumable(action, "应用更新"),
             None,
             Some("y\r\n"),
         )
@@ -1645,12 +1645,12 @@ pub fn run_incremental(
         emit_log(
             app,
             action,
-            "正在下载增量包；只写入下载缓存，不改动游戏文件…",
+            "正在下载更新；只写入下载缓存，不改动游戏文件…",
             None,
         );
         (
             ww_args(&game_dir, &["predownload"]),
-            ResumeSpec::resumable("incremental-download", "增量更新包下载"),
+            ResumeSpec::resumable("incremental-download", "下载更新"),
             Some(transfer::stall_timeout(90)),
             None,
         )
@@ -1683,7 +1683,7 @@ pub fn run_incremental(
             if saved {
                 (
                     "已取消预下载，进度已保留",
-                    "[提示] 已取消预下载，进度已保留；稍后可从「增量更新」继续，下次打开也会询问是否续传。",
+                    "[提示] 已取消预下载，进度已保留；稍后可从「手动处理更新」继续，下次打开也会询问是否续传。",
                 )
             } else {
                 (
@@ -1694,7 +1694,7 @@ pub fn run_incremental(
         } else if saved {
             (
                 "更新已暂停，进度已保留",
-                "[提示] 更新已暂停，进度已保留；进入游戏不受影响，稍后可从「增量更新」继续，下次打开也会询问是否续传。",
+                "[提示] 更新已暂停，进度已保留；进入游戏不受影响，稍后可从「手动处理更新」继续，下次打开也会询问是否续传。",
             )
         } else {
             (
@@ -1709,10 +1709,10 @@ pub fn run_incremental(
         emit_log(
             app,
             action,
-            "[提示] 已取消应用增量更新；部分文件可能已改写，稍后可重新应用或运行一次校验修复。",
+            "[提示] 已取消应用更新；部分文件可能已改写，稍后可重新应用或运行一次校验修复。",
             Some("warn"),
         );
-        return OperationResult::failure(action, "已取消应用增量更新", Some(-1), finish_status());
+        return OperationResult::failure(action, "已取消应用更新", Some(-1), finish_status());
     }
     if let Some(message) = outcome_cancel_message(&outcome, stall.unwrap_or_default()) {
         emit_log(app, action, format!("[失败] {message}"), Some("error"));
@@ -1722,12 +1722,12 @@ pub fn run_incremental(
     if exit_code != 0 {
         let (label, hint) = if is_apply {
             (
-                "应用增量更新未完成",
-                "[提示] 请确认游戏已关闭且增量包已下载完整。若补丁应用失败，ww 可能回退为整套下载；也可以再做一次校验修复。",
+                "应用更新未完成",
+                "[提示] 请确认游戏已关闭且更新文件已下载完整。若应用失败，ww 可能回退为整套下载；也可以再做一次校验修复。",
             )
         } else {
             (
-                "下载增量包未完成",
+                "下载更新未完成",
                 "[提示] 请检查网络或代理设置（工具设置 / ww config），然后重试。",
             )
         };
@@ -1740,22 +1740,22 @@ pub fn run_incremental(
         emit_log(
             app,
             action,
-            "[完成] 增量更新已应用。建议接着运行一次「校验修复」核对文件。",
+            "[完成] 更新已应用。建议接着运行一次「校验修复」核对文件。",
             Some("success"),
         );
         OperationResult::success(
             action,
-            "增量更新已应用，建议随后做一次校验修复",
+            "更新已应用，建议随后做一次校验修复",
             finish_status(),
         )
     } else {
         emit_log(
             app,
             action,
-            "[完成] 增量更新包下载完成，可稍后在「增量更新」里选择应用。应用前请先关闭游戏。",
+            "[完成] 下载更新完成，可稍后在「手动处理更新」里选择应用。应用前请先关闭游戏。",
             Some("success"),
         );
-        OperationResult::success(action, "增量更新包下载完成，可稍后应用", finish_status())
+        OperationResult::success(action, "下载更新完成，可稍后应用", finish_status())
     }
 }
 
@@ -1790,7 +1790,7 @@ pub fn resume_download(app: &AppHandle, state: &AppState) -> OperationResult {
             emit_log(app, log_action, "> ww predownload（继续上次下载）", Some("command"));
             (
                 ww_args(&game_dir, &["predownload"]),
-                ResumeSpec::resumable("incremental-download", "增量更新包下载"),
+                ResumeSpec::resumable("incremental-download", "下载更新"),
                 None,
             )
         }
@@ -1911,7 +1911,7 @@ pub fn resume_download(app: &AppHandle, state: &AppState) -> OperationResult {
         let saved = crate::download::pending_download().is_some();
         let message = if saved { "更新已暂停，进度已保留" } else { "更新已暂停" };
         let log = if saved {
-            "[提示] 更新已暂停，进度已保留；进入游戏不受影响，稍后可从「增量更新」继续，下次打开也会询问是否续传。"
+            "[提示] 更新已暂停，进度已保留；进入游戏不受影响，稍后可从「手动处理更新」继续，下次打开也会询问是否续传。"
         } else {
             "[提示] 更新已暂停；尚未产生可保存的下载进度。"
         };
@@ -1949,7 +1949,7 @@ pub fn resume_download(app: &AppHandle, state: &AppState) -> OperationResult {
         );
     }
     let message = match resume_kind.as_str() {
-        "incremental-download" => "上次的增量更新包下载已继续并完成，可稍后应用",
+        "incremental-download" => "上次的更新下载已继续并完成，可稍后应用",
         "checkout" => "上次的切换下载已继续并完成，可以正常启动游戏",
         _ => "上次的校验修复下载已继续并完成",
     };

@@ -60,7 +60,8 @@ import {
   TideWallpaperControls,
   type TideChip,
 } from './components/TideSurface';
-import { progressPercent } from './components/TideTransfer';
+import { isPlanPredownload, progressPercent } from './components/TideTransfer';
+import { planPredownloadCopy, reminderPredownloadCopy } from './components/updateCopy';
 
 const wait = (milliseconds: number) =>
   new Promise<void>((resolve) => window.setTimeout(resolve, milliseconds));
@@ -256,6 +257,7 @@ export default function App() {
   const utilityToggleRef = useRef<HTMLButtonElement>(null);
   const utilityPanelRef = useRef<HTMLDivElement>(null);
   const planIdentityRef = useRef('');
+  const planAutoApplyAttemptedRef = useRef(false);
   const backendBusyRef = useRef(false);
 
   const backendUpdating = backendBusy !== null;
@@ -399,7 +401,7 @@ export default function App() {
   const refreshUpdateReminder = async () => {
     try {
       const reminder = await api.getUpdateReminder();
-      setUpdateReminder(reminder && reminder.available ? reminder : null);
+      setUpdateReminder(reminder ?? null);
     } catch {
       // Never turn a reminder probe failure into an error dialog.
     }
@@ -484,11 +486,12 @@ export default function App() {
 
   useEffect(() => {
     const identity = updatePlan?.available
-      ? `${updatePlan.server}|${updatePlan.tier}|${updatePlan.targetVersion}|${updatePlan.predownload}`
+      ? `${updatePlan.server}|${updatePlan.tier}|${updatePlan.targetVersion}|${updatePlan.predownload}|${updatePlan.applyPolicy}`
       : '';
     if (identity !== planIdentityRef.current) {
       planIdentityRef.current = identity;
       setUpdatePlanDismissed(false);
+      planAutoApplyAttemptedRef.current = false;
     }
   }, [updatePlan]);
 
@@ -901,8 +904,8 @@ export default function App() {
       kind === 'verify'
         ? '准备校验游戏文件…'
         : kind === 'download'
-          ? '准备下载增量更新包…'
-          : '准备应用已下载的增量包…';
+          ? '准备下载更新…'
+          : '准备应用已下载的更新…';
 
     if (resumePromptOpen) setResumePromptOpen(false);
     setOpenTool(null);
@@ -1422,13 +1425,21 @@ export default function App() {
   };
 
   const handlePlanInstallRequest = () => {
-    if (runLock.current || operationActiveRef.current || !updatePlan?.ready) return;
+    if (
+      runLock.current ||
+      operationActiveRef.current ||
+      !updatePlan?.ready ||
+      !isPlanPredownload(updatePlan, updateReminder)
+    ) {
+      return;
+    }
     setApplyConfirmOpen(true);
   };
 
   const handleApplyConfirm = () => {
     if (
       !updatePlan?.ready ||
+      !isPlanPredownload(updatePlan, updateReminder) ||
       runLock.current ||
       toolJobRef.current !== null ||
       busyRef.current !== null ||
@@ -1516,9 +1527,12 @@ export default function App() {
     killConfirmOpen ||
     stopConfirmOpen ||
     applyConfirmOpen;
+  const activeReminder = updateReminder?.available ? updateReminder : null;
+  const planPredownload = isPlanPredownload(updatePlan, updateReminder);
   const updatePlanVisible = Boolean(
     updatePlan?.available &&
       updatePlan.ready &&
+      planPredownload &&
       !updatePlanDismissed &&
       download === null &&
       !resumePromptVisible &&
@@ -1527,6 +1541,45 @@ export default function App() {
   );
   const utilityDisabled = auxLocked || cacheSaving;
   const utilityOpen = toolMenuOpen && !utilityDisabled;
+
+  useEffect(() => {
+    const plan = updatePlan;
+    if (!plan || !plan.available || !plan.ready || planPredownload) return;
+    if (applyConfirmOpen) {
+      setApplyConfirmOpen(false);
+      return;
+    }
+    if (
+      planAutoApplyAttemptedRef.current ||
+      runLock.current ||
+      launchLock.current ||
+      operationActiveRef.current ||
+      statusPhase !== 'ready' ||
+      gameState.running ||
+      gameState.launching ||
+      gameState.stopping ||
+      download !== null ||
+      pendingDownload !== null ||
+      resumePromptOpen ||
+      resumeBusy ||
+      backendUpdating ||
+      cacheSaving ||
+      killBusy ||
+      killConfirmOpen ||
+      stopBusy ||
+      stopConfirmOpen ||
+      busy !== null ||
+      toolJob !== null ||
+      packJobActive ||
+      launchAlert !== null ||
+      setupRequested
+    ) {
+      return;
+    }
+    planAutoApplyAttemptedRef.current = true;
+    setUpdatePlanDismissed(false);
+    trackToolTask(startToolJob('apply', true));
+  });
 
   const selectedName = serverById(selectedServer)?.name ?? '未选择服务器';
   const chips: TideChip[] = [];
@@ -1577,10 +1630,10 @@ export default function App() {
         : '更新进行中 · 进入游戏会先暂停更新并保留进度';
   } else if (pendingDownload) {
     launchMeta = `更新已暂停 · 已保存 ${progressPercent(pendingDownload.progress).toFixed(1)}% · 可先进入游戏或稍后继续`;
-  } else if (updateReminder && updateReminderDismissed) {
-    launchMeta = `${updateReminder.isPredownload ? '预下载已开放' : `有可用更新 ${updateReminder.targetVersion}`} · 可从启动按钮左侧菜单处理，仍可直接进入游戏`;
-  } else if (updateReminder && !updateReminderDismissed) {
-    launchMeta = `${updateReminder.isPredownload ? '预下载已开放' : `有可用更新 ${updateReminder.targetVersion}`} · 可直接进入游戏，无需等待下载`;
+  } else if (activeReminder && updateReminderDismissed) {
+    launchMeta = `${reminderPredownloadCopy(activeReminder) ? '预下载已开放' : `有可用更新 ${activeReminder.targetVersion}`} · 可从启动按钮左侧菜单处理，仍可直接进入游戏`;
+  } else if (activeReminder && !updateReminderDismissed) {
+    launchMeta = `${reminderPredownloadCopy(activeReminder) ? '预下载已开放' : `有可用更新 ${activeReminder.targetVersion}`} · 可直接进入游戏，无需等待下载`;
   } else if (updatePlan?.available && updatePlan.ready) {
     launchMeta = `更新 ${updatePlan.targetVersion} 已就绪 · 可先进入游戏，稍后安装`;
   } else if (status.ok && selectedServer && selectedServer !== status.server) {
@@ -1649,7 +1702,7 @@ export default function App() {
             status={status}
             statusPhase={statusPhase}
             gameMissing={gameMissing}
-            reminder={updateReminder}
+            reminder={activeReminder}
             latestVersions={latestVersions}
             versionsChecking={versionsChecking}
             refreshing={refreshing}
@@ -1686,7 +1739,7 @@ export default function App() {
             utilityToggleRef={utilityToggleRef}
             chips={utilityOpen ? [] : chips}
             launchMeta={launchMeta}
-            reminder={updateReminder?.available ? updateReminder : null}
+            reminder={activeReminder}
             reminderDismissed={updateReminderDismissed}
             predownloadDisabled={auxLocked || backendUpdating}
             gameMissing={gameMissing}
@@ -1775,13 +1828,13 @@ export default function App() {
         />
       )}
 
-      {applyConfirmOpen && updatePlan?.ready && (
+      {applyConfirmOpen && updatePlan?.ready && planPredownload && (
         <ConfirmDialog
-          title={`安装 ${updatePlan.targetVersion} 增量更新？`}
+          title={`安装 ${updatePlan.targetVersion} 更新？`}
           description={
-            updatePlan.predownload
+            planPredownloadCopy(updatePlan)
               ? '这是已下载的预下载计划。正式版本开放前通常不应安装；请在维护/正式上线后、并确认游戏完全关闭时再继续。安装会修改现有游戏文件，过程中请保持网络与电源可用。'
-              : '将把已下载的增量更新写入游戏文件。请确认游戏已经完全关闭；安装完成后建议再运行一次「校验修复」。'
+              : '安装会修改现有游戏文件；请确认游戏完全关闭、网络与电源可用后再继续。'
           }
           confirmLabel="确认安装更新"
           busyLabel="正在安装…"
