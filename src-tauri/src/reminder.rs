@@ -40,6 +40,8 @@ pub struct UpdateReminder {
     pub tier: String,
     pub common_version: String,
     pub tier_version: String,
+    pub release_kind: String,
+    pub apply_policy: String,
     pub suppressed_reason: Option<String>,
 }
 

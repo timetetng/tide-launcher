@@ -16,6 +16,8 @@ import type {
   GameDirPick,
   DownloadProgress,
   GameDownloadRequest,
+  GameStatus,
+  GameStateEventListener,
   IncrementalRequest,
   KillResult,
   LatestVersions,
@@ -60,6 +62,12 @@ export function createTauriApi(): LauncherApi {
     },
     async listenWallpaperEvents(listener: WallpaperEventListener) {
       const unlisten = await listen<WallpaperProgress>('launcher://wallpaper-event', (event) => {
+        listener(event.payload);
+      });
+      return unlisten;
+    },
+    async listenGameStateEvents(listener: GameStateEventListener) {
+      const unlisten = await listen<GameStatus>('launcher://game-state', (event) => {
         listener(event.payload);
       });
       return unlisten;
@@ -135,6 +143,12 @@ export function createTauriApi(): LauncherApi {
     },
     forceKill() {
       return invoke<KillResult>('force_kill');
+    },
+    gameStatus() {
+      return invoke<GameStatus>('game_status');
+    },
+    stopGame() {
+      return invoke<OperationResult>('stop_game');
     },
     backendInfo() {
       return invoke<BackendInfo>('backend_info');

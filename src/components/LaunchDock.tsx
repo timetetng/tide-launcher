@@ -227,7 +227,7 @@ export function LaunchDock({
                 className={gameUpdateAvailable ? 'dock-stat__update' : undefined}
                 title={
                   gameUpdateAvailable
-                    ? `${status.server}官方最新版本 ${currentLatest?.version} 已发布，可打开「增量更新」获取。`
+                    ? `${status.server}官方最新版本 ${currentLatest?.version} 已发布，可打开「手动处理更新」获取。`
                     : undefined
                 }
               >

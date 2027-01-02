@@ -23,6 +23,24 @@ pub struct RuntimeStatus {
     pub missing_tools: Vec<String>,
 }
 
+pub fn restart_lock_path(game_dir: &std::path::Path) -> std::path::PathBuf {
+    game_dir.join("Client/Saved/KRLauncherGameRestarting.lock")
+}
+
+pub fn take_restart_lock(game_dir: &std::path::Path) -> bool {
+    let path = restart_lock_path(game_dir);
+    if path.is_file() {
+        let _ = std::fs::remove_file(&path);
+        true
+    } else {
+        false
+    }
+}
+
+pub fn clear_restart_lock(game_dir: &std::path::Path) {
+    let _ = std::fs::remove_file(restart_lock_path(game_dir));
+}
+
 #[cfg(unix)]
 mod imp {
     use super::*;
@@ -51,11 +69,17 @@ mod imp {
 
     extern "C" {
         fn setsid() -> i32;
+        fn kill(pid: i32, signal: i32) -> i32;
     }
+
+    const SIGTERM: i32 = 15;
+    const SIGKILL: i32 = 9;
 
     #[derive(Debug)]
     pub struct SpawnedGame {
         pub child: Child,
+        pub pid: u32,
+        pub log_path: PathBuf,
         #[allow(dead_code)]
         pub mode: String,
     }
@@ -1210,6 +1234,7 @@ mod imp {
         if !game_exe(game_dir).is_file() {
             return Err(format!("找不到游戏主程序：{}", game_exe(game_dir).display()));
         }
+        clear_restart_lock(game_dir);
         let log_path = game_log_path();
         if let Some(parent) = log_path.parent() {
             fs::create_dir_all(parent).map_err(|error| format!("无法创建日志目录：{error}"))?;
@@ -1286,7 +1311,177 @@ mod imp {
         let child = command
             .spawn()
             .map_err(|error| format!("无法启动游戏：{error}"))?;
-        Ok(SpawnedGame { child, mode })
+        let pid = child.id();
+        Ok(SpawnedGame {
+            child,
+            pid,
+            log_path,
+            mode,
+        })
+    }
+
+    fn proc_cmdline(pid: u32) -> Option<String> {
+        let raw = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        if raw.is_empty() {
+            return None;
+        }
+        Some(
+            raw.split(|byte| *byte == 0)
+                .map(|part| String::from_utf8_lossy(part))
+                .collect::<Vec<_>>()
+                .join(" "),
+        )
+    }
+
+    fn proc_alive(pid: u32) -> bool {
+        let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            return false;
+        };
+        let Some((_, rest)) = stat.rsplit_once(')') else {
+            return false;
+        };
+        !matches!(rest.trim_start().chars().next(), Some('Z' | 'X') | None)
+    }
+
+    fn proc_pids() -> Vec<u32> {
+        let Ok(entries) = fs::read_dir("/proc") else {
+            return Vec::new();
+        };
+        entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| entry.file_name().to_string_lossy().parse::<u32>().ok())
+            .collect()
+    }
+
+    fn normalize_cmdline(value: &str) -> String {
+        value.replace('\\', "/").to_ascii_lowercase()
+    }
+
+    fn is_game_main_cmdline(lower_cmdline: &str) -> bool {
+        lower_cmdline.contains("client-win64-shipping.exe")
+            || lower_cmdline.contains("wutheringwaves.exe")
+    }
+
+    fn is_game_helper_cmdline(lower_cmdline: &str) -> bool {
+        lower_cmdline.contains("krsdkexternal.exe")
+            || lower_cmdline.contains("pcgameplatform.exe")
+            || lower_cmdline.contains("game_security_protection.exe")
+    }
+
+    fn proc_has_prefix(pid: u32, prefix: &Path) -> bool {
+        let Ok(raw) = fs::read(format!("/proc/{pid}/environ")) else {
+            return false;
+        };
+        let target = format!("WINEPREFIX={}", prefix.display());
+        raw.split(|byte| *byte == 0)
+            .any(|entry| entry == target.as_bytes())
+    }
+
+    fn proc_cwd_in(pid: u32, game_dir: &Path) -> bool {
+        let Ok(cwd) = fs::read_link(format!("/proc/{pid}/cwd")) else {
+            return false;
+        };
+        let root = game_dir
+            .canonicalize()
+            .unwrap_or_else(|_| game_dir.to_path_buf());
+        cwd.canonicalize().is_ok_and(|cwd| cwd.starts_with(&root))
+    }
+
+    fn belongs_to_game(
+        pid: u32,
+        normalized_cmdline: &str,
+        game_dir: &Path,
+        game_root: &str,
+        prefix: &Path,
+    ) -> bool {
+        proc_has_prefix(pid, prefix)
+            || (!game_root.is_empty() && game_root != "/" && normalized_cmdline.contains(game_root))
+            || proc_cwd_in(pid, game_dir)
+    }
+
+    fn collect_game_pids(game_dir: &Path, prefix: &Path) -> Vec<u32> {
+        let own = std::process::id();
+        let game_root = normalize_cmdline(&game_dir.to_string_lossy());
+        let mut pids = Vec::new();
+        for pid in proc_pids() {
+            if pid == own || !proc_alive(pid) {
+                continue;
+            }
+            let Some(cmdline) = proc_cmdline(pid) else {
+                continue;
+            };
+            let normalized = normalize_cmdline(&cmdline);
+            let named = is_game_main_cmdline(&normalized) || is_game_helper_cmdline(&normalized);
+            let wine_process = normalized.contains("wine")
+                || normalized.contains(".exe")
+                || normalized.contains("proton");
+            if (named || wine_process)
+                && belongs_to_game(pid, &normalized, game_dir, &game_root, prefix)
+            {
+                pids.push(pid);
+            }
+        }
+        pids
+    }
+
+    pub fn game_running(game_dir: &Path, settings: &LaunchSettings) -> bool {
+        let own = std::process::id();
+        let prefix = prefix_dir(settings);
+        let game_root = normalize_cmdline(&game_dir.to_string_lossy());
+        for pid in proc_pids() {
+            if pid == own || !proc_alive(pid) {
+                continue;
+            }
+            let Some(cmdline) = proc_cmdline(pid) else {
+                continue;
+            };
+            let normalized = normalize_cmdline(&cmdline);
+            if is_game_main_cmdline(&normalized)
+                && belongs_to_game(pid, &normalized, game_dir, &game_root, &prefix)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn stop_game(game_dir: &Path, settings: &LaunchSettings) -> Result<usize, String> {
+        clear_restart_lock(game_dir);
+        let prefix = prefix_dir(settings);
+        let initial = collect_game_pids(game_dir, &prefix);
+        if initial.is_empty() {
+            return Ok(0);
+        }
+        for pid in &initial {
+            unsafe {
+                kill(*pid as i32, SIGTERM);
+            }
+        }
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if collect_game_pids(game_dir, &prefix).is_empty() {
+                return Ok(initial.len());
+            }
+            thread::sleep(Duration::from_millis(120));
+        }
+        for pid in &collect_game_pids(game_dir, &prefix) {
+            unsafe {
+                kill(*pid as i32, SIGKILL);
+            }
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            if collect_game_pids(game_dir, &prefix).is_empty() {
+                return Ok(initial.len());
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        let remaining = collect_game_pids(game_dir, &prefix);
+        if remaining.is_empty() {
+            Ok(initial.len())
+        } else {
+            Err(format!("部分游戏进程未能关闭：{remaining:?}"))
+        }
     }
 
     #[cfg(test)]
@@ -1358,7 +1553,44 @@ mod imp {
 }
 
 #[cfg(unix)]
-pub use imp::{game_exe, launch, setup, status};
+pub use imp::{game_exe, game_running, launch, setup, status, stop_game};
+
+#[cfg(windows)]
+pub fn game_log_path() -> std::path::PathBuf {
+    crate::config::config_dir().join("logs").join("game.log")
+}
+
+#[cfg(not(unix))]
+pub fn game_running(_game_dir: &std::path::Path, _settings: &LaunchSettings) -> bool {
+    !crate::process::running_game_processes().is_empty()
+}
+
+#[cfg(not(unix))]
+pub fn stop_game(
+    game_dir: &std::path::Path,
+    _settings: &LaunchSettings,
+) -> Result<usize, String> {
+    clear_restart_lock(game_dir);
+    let before = crate::process::running_game_stop_processes();
+    if before.is_empty() {
+        return Ok(0);
+    }
+    for process in &before {
+        crate::process::terminate_process_tree(process.pid);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    let after = crate::process::running_game_stop_processes();
+    if after.is_empty() {
+        Ok(before.len())
+    } else {
+        let names = after
+            .iter()
+            .map(|process| format!("{} (PID {})", process.name, process.pid))
+            .collect::<Vec<_>>()
+            .join("、");
+        Err(format!("部分游戏进程未能关闭：{names}"))
+    }
+}
 
 #[cfg(not(unix))]
 pub fn status(
@@ -1380,4 +1612,48 @@ pub fn setup(
     _log: &mut dyn FnMut(String),
 ) -> Result<RuntimeStatus, String> {
     Err("Linux 运行环境只支持在 Linux 上安装。".to_string())
+}
+
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    #[test]
+    fn consumes_restart_lock_once() {
+        let dir = std::env::temp_dir().join(format!(
+            "ww-taurti-runtime-restart-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|value| value.as_nanos())
+                .unwrap_or(0)
+        ));
+        let lock = restart_lock_path(&dir);
+        std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        std::fs::write(&lock, b"").unwrap();
+        assert!(lock.is_file());
+        assert!(take_restart_lock(&dir));
+        assert!(!lock.exists());
+        assert!(!take_restart_lock(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clear_restart_lock_removes_marker() {
+        let dir = std::env::temp_dir().join(format!(
+            "ww-taurti-runtime-clear-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|value| value.as_nanos())
+                .unwrap_or(0)
+        ));
+        let lock = restart_lock_path(&dir);
+        std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        std::fs::write(&lock, b"").unwrap();
+        clear_restart_lock(&dir);
+        assert!(!lock.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -21,7 +21,7 @@ use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SH
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-use crate::config::{self, LauncherConfig, CACHE_MODES, SERVER_IDS};
+use crate::config::{self, LaunchSettings, LauncherConfig, CACHE_MODES, SERVER_IDS};
 use crate::download::ResumeSpec;
 use crate::process::{self, emit_log, emit_stage};
 use crate::state::AppState;
@@ -914,7 +914,13 @@ fn elevation_error(code: u32) -> String {
 /// UAC consent prompt; the game then receives the same working directory and
 /// raw parameter string as the direct launch.
 #[cfg(windows)]
-fn spawn_game_elevated(exe: &Path, game_dir: &Path, parameters: &str) -> Result<(), String> {
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetProcessId(process: *mut core::ffi::c_void) -> u32;
+}
+
+#[cfg(windows)]
+fn spawn_game_elevated(exe: &Path, game_dir: &Path, parameters: &str) -> Result<Option<u32>, String> {
     let verb = wide_nul(std::ffi::OsStr::new("runas"));
     let file = wide_nul(exe.as_os_str());
     let params = wide_nul(std::ffi::OsStr::new(parameters));
@@ -933,18 +939,24 @@ fn spawn_game_elevated(exe: &Path, game_dir: &Path, parameters: &str) -> Result<
         let code = unsafe { GetLastError() };
         return Err(elevation_error(code));
     }
-    if !info.hProcess.is_null() {
+    let pid = if !info.hProcess.is_null() {
+        let pid = unsafe { GetProcessId(info.hProcess) };
         unsafe {
             CloseHandle(info.hProcess);
         }
-    }
-    Ok(())
+        (pid != 0).then_some(pid)
+    } else {
+        None
+    };
+    Ok(pid)
 }
 
 struct SpawnedGame {
     _exe: PathBuf,
     elevated: bool,
     child: Option<std::process::Child>,
+    pid: Option<u32>,
+    log_path: Option<PathBuf>,
 }
 
 #[cfg(not(windows))]
@@ -957,10 +969,14 @@ fn spawn_game(cfg: &LauncherConfig, tier: &str) -> Result<SpawnedGame, String> {
     let settings = config::LaunchSettings::from_config(cfg);
     let mut log = |_line: String| {};
     let spawned = crate::runtime::launch(&settings, game_dir, Some(tier), &mut log)?;
+    let pid = spawned.pid;
+    let log_path = spawned.log_path.clone();
     Ok(SpawnedGame {
         _exe: crate::runtime::game_exe(&game_dir),
         elevated: false,
         child: Some(spawned.child),
+        pid: Some(pid),
+        log_path: Some(log_path),
     })
 }
 
@@ -978,71 +994,56 @@ fn spawn_game(cfg: &LauncherConfig, tier: &str) -> Result<SpawnedGame, String> {
         .as_ref()
         .filter(|p| p.is_dir())
         .ok_or_else(|| "找不到游戏目录。".to_string())?;
+    let log_path = crate::runtime::game_log_path();
+    if let Some(parent) = log_path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("无法创建日志目录：{error}"))?;
+    }
+    let log_file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .map_err(|error| format!("无法写入日志 {}：{error}", log_path.display()))?;
+    let log_stderr = log_file
+        .try_clone()
+        .map_err(|error| format!("无法复制日志句柄：{error}"))?;
     let mut cmd = Command::new(&exe);
     cmd.current_dir(game_dir)
         .arg(format!("-krqlv={tier}"))
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdout(Stdio::from(log_file))
+        .stderr(Stdio::from(log_stderr));
     let extra = cfg.game_args.trim();
     if !extra.is_empty() {
         cmd.raw_arg(format!(" {extra}"));
     }
     match cmd.spawn() {
-        Ok(child) => Ok(SpawnedGame {
-            _exe: exe,
-            elevated: false,
-            child: Some(child),
-        }),
+        Ok(child) => {
+            let pid = child.id();
+            Ok(SpawnedGame {
+                _exe: exe,
+                elevated: false,
+                child: Some(child),
+                pid: Some(pid),
+                log_path: Some(log_path),
+            })
+        }
         Err(error) if error.raw_os_error() == Some(740) => {
             let mut parameters = format!("-krqlv={tier}");
             if !extra.is_empty() {
                 parameters.push(' ');
                 parameters.push_str(extra);
             }
-            spawn_game_elevated(&exe, game_dir, &parameters)?;
+            let pid = spawn_game_elevated(&exe, game_dir, &parameters)?;
             Ok(SpawnedGame {
                 _exe: exe,
                 elevated: true,
                 child: None,
+                pid,
+                log_path: Some(log_path),
             })
         }
         Err(error) => Err(format!("{error}")),
-    }
-}
-
-/// A game process that exits within the grace window is almost always being
-/// blocked or terminated by another tool. This check is skipped for elevated
-/// launches (no child handle is retained after UAC handoff) and can be
-/// disabled for test fixtures through `WW_LAUNCHER_EARLY_EXIT_GRACE_MS=0`.
-fn verify_game_stayed_running(game: &mut SpawnedGame) -> Result<(), String> {
-    let grace_ms = env::var("WW_LAUNCHER_EARLY_EXIT_GRACE_MS")
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .unwrap_or(900);
-    if grace_ms == 0 {
-        return Ok(());
-    }
-    let Some(child) = game.child.as_mut() else {
-        return Ok(());
-    };
-    let deadline = std::time::Instant::now() + Duration::from_millis(grace_ms);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                return Err(format!(
-                    "游戏进程启动后立即退出（退出码 {}）。可能有其他工具拦截或结束了游戏，请检查后重试。",
-                    status.code().unwrap_or(-1)
-                ));
-            }
-            Ok(None) => {
-                if std::time::Instant::now() >= deadline {
-                    return Ok(());
-                }
-                std::thread::sleep(Duration::from_millis(40));
-            }
-            Err(error) => return Err(format!("检查游戏进程状态失败：{error}")),
-        }
     }
 }
 
@@ -1063,9 +1064,16 @@ fn launch_game_after_prepare(
         format!("正在启动游戏（-krqlv={tier}）…"),
         None,
     );
+    if let Some(game_dir) = cfg.game_dir.as_deref() {
+        crate::runtime::clear_restart_lock(game_dir);
+    }
+    state.game_begin_launch();
+    crate::game::emit_status(app, state);
     let mut game = match spawn_game(cfg, &tier) {
         Ok(game) => game,
         Err(error) => {
+            state.game_launch_failed();
+            crate::game::emit_status(app, state);
             let message = format!("游戏启动失败：{error}");
             emit_log(app, action, format!("[错误] {message}"), Some("error"));
             let alert = launch_alert(
@@ -1085,22 +1093,6 @@ fn launch_game_after_prepare(
             );
         }
     };
-    if let Err(reason) = verify_game_stayed_running(&mut game) {
-        emit_log(app, action, format!("[错误] {reason}"), Some("error"));
-        let alert = launch_alert(
-            "游戏启动被其他工具打断",
-            reason.clone(),
-            None,
-            false,
-        );
-        return OperationResult::failure_with_alert(
-            action,
-            reason,
-            None,
-            Some(fast_status(state, Some(target))),
-            alert,
-        );
-    }
     if game.elevated {
         emit_log(
             app,
@@ -1108,6 +1100,9 @@ fn launch_game_after_prepare(
             "[提示] 游戏需要管理员权限，已通过 Windows 提权提示（UAC）启动。",
             Some("warn"),
         );
+    }
+    if let (Some(pid), Some(log_path)) = (game.pid, game.log_path.clone()) {
+        crate::game::spawn_log_tail(app.clone(), log_path, pid);
     }
     if let Some(mut child) = game.child.take() {
         let _ = std::thread::Builder::new()
@@ -1131,6 +1126,15 @@ fn launch_game_after_prepare(
 }
 
 pub fn launch(app: &AppHandle, state: &AppState, request: LaunchRequest) -> OperationResult {
+    let remember = !request.only_switch;
+    let result = launch_inner(app, state, &request);
+    if result.ok && remember {
+        state.remember_launch_request(&request);
+    }
+    result
+}
+
+fn launch_inner(app: &AppHandle, state: &AppState, request: &LaunchRequest) -> OperationResult {
     const ACTION: &str = "launch";
     let target = request.target.trim().to_ascii_lowercase();
     if !SERVER_IDS.contains(&target.as_str()) {
@@ -1189,7 +1193,7 @@ pub fn launch(app: &AppHandle, state: &AppState, request: LaunchRequest) -> Oper
             emit_log(
                 app,
                 ACTION,
-                "增量下载进行中：直接启动当前服务器，不等待 ww-manager。",
+                "更新下载进行中：直接启动当前服务器，不等待 ww-manager。",
                 None,
             );
         } else {
@@ -1405,6 +1409,70 @@ fn require_game_dir<'a>(cfg: &'a LauncherConfig) -> Result<&'a Path, String> {
         })
 }
 
+pub(crate) fn restart_request(state: &AppState, game_dir: &Path) -> LaunchRequest {
+    let detected = current_server_fast(state, game_dir);
+    let target = if SERVER_IDS.contains(&detected.as_str()) {
+        detected
+    } else {
+        "cn".to_string()
+    };
+    LaunchRequest {
+        target,
+        only_switch: false,
+        force_verify: false,
+        cache_mode: "auto".to_string(),
+        force_direct: false,
+    }
+}
+
+pub fn stop_game(app: &AppHandle, state: &AppState) -> OperationResult {
+    const ACTION: &str = "stop-game";
+    let cfg = config::load();
+    let Some(game_dir) = cfg.game_dir.clone().filter(|path| path.is_dir()) else {
+        return fail_logged(
+            app,
+            ACTION,
+            "找不到游戏目录，无法关闭游戏。",
+            None,
+            Some(fast_status(state, None)),
+        );
+    };
+    let _guard = match state.try_acquire_kind(ACTION) {
+        Ok(guard) => guard,
+        Err(message) => return fail_logged(app, ACTION, message, None, Some(fast_status(state, None))),
+    };
+    state.game_begin_stop();
+    crate::game::emit_status(app, state);
+    emit_log(app, ACTION, "[开始] 正在关闭游戏…", None);
+    let settings = LaunchSettings::from_config(&cfg);
+    let result = crate::runtime::stop_game(&game_dir, &settings);
+    let ok = result.is_ok();
+    state.game_finish_stop(ok);
+    crate::game::emit_status(app, state);
+    match result {
+        Ok(count) => {
+            let message = if count == 0 {
+                "没有正在运行的游戏进程。".to_string()
+            } else {
+                format!("已关闭游戏进程（{count} 个）")
+            };
+            emit_stage(app, ACTION, "done", 100);
+            emit_log(app, ACTION, format!("[完成] {message}"), Some("success"));
+            OperationResult::success(ACTION, message, Some(fast_status(state, None)))
+        }
+        Err(error) => {
+            let message = format!("关闭游戏失败：{error}");
+            emit_log(app, ACTION, format!("[失败] {message}"), Some("error"));
+            OperationResult::failure(
+                ACTION,
+                message,
+                Some(-1),
+                Some(fast_status(state, None)),
+            )
+        }
+    }
+}
+
 pub fn run_sync(app: &AppHandle, state: &AppState) -> OperationResult {
     const ACTION: &str = "sync";
     let _guard = match state.try_acquire_kind("sync") {
@@ -1523,7 +1591,7 @@ pub fn run_incremental(
             return fail_logged(
                 app,
                 "incremental",
-                format!("未知的增量更新操作：{other}"),
+                format!("未知的更新操作：{other}"),
                 None,
                 None,
             );
@@ -1533,7 +1601,7 @@ pub fn run_incremental(
         return fail_logged(
             app,
             action,
-            "应用增量更新会修改游戏文件，需要先在界面确认。",
+            "应用更新会修改游戏文件，需要先在界面确认。",
             None,
             finish_status(),
         );
@@ -1557,7 +1625,7 @@ pub fn run_incremental(
         return fail_logged(
             app,
             action,
-            "游戏正在运行。应用增量更新会修改游戏文件，请先关闭游戏。（只下载增量包不需要关闭游戏。）",
+            "游戏正在运行。应用更新会修改游戏文件，请先关闭游戏。（只下载更新不需要关闭游戏。）",
             None,
             finish_status(),
         );
@@ -1565,10 +1633,10 @@ pub fn run_incremental(
 
     let (args, spec, stall, payload) = if is_apply {
         emit_log(app, action, "> ww predownload --apply", Some("command"));
-        emit_log(app, action, "已在界面确认，正在应用已下载的增量包…", None);
+        emit_log(app, action, "已在界面确认，正在应用已下载的更新…", None);
         (
             ww_args(&game_dir, &["predownload", "--apply"]),
-            ResumeSpec::non_resumable(action, "应用增量更新"),
+            ResumeSpec::non_resumable(action, "应用更新"),
             None,
             Some("y\r\n"),
         )
@@ -1577,12 +1645,12 @@ pub fn run_incremental(
         emit_log(
             app,
             action,
-            "正在下载增量包；只写入下载缓存，不改动游戏文件…",
+            "正在下载更新；只写入下载缓存，不改动游戏文件…",
             None,
         );
         (
             ww_args(&game_dir, &["predownload"]),
-            ResumeSpec::resumable("incremental-download", "增量更新包下载"),
+            ResumeSpec::resumable("incremental-download", "下载更新"),
             Some(transfer::stall_timeout(90)),
             None,
         )
@@ -1615,7 +1683,7 @@ pub fn run_incremental(
             if saved {
                 (
                     "已取消预下载，进度已保留",
-                    "[提示] 已取消预下载，进度已保留；稍后可从「增量更新」继续，下次打开也会询问是否续传。",
+                    "[提示] 已取消预下载，进度已保留；稍后可从「手动处理更新」继续，下次打开也会询问是否续传。",
                 )
             } else {
                 (
@@ -1626,7 +1694,7 @@ pub fn run_incremental(
         } else if saved {
             (
                 "更新已暂停，进度已保留",
-                "[提示] 更新已暂停，进度已保留；进入游戏不受影响，稍后可从「增量更新」继续，下次打开也会询问是否续传。",
+                "[提示] 更新已暂停，进度已保留；进入游戏不受影响，稍后可从「手动处理更新」继续，下次打开也会询问是否续传。",
             )
         } else {
             (
@@ -1641,10 +1709,10 @@ pub fn run_incremental(
         emit_log(
             app,
             action,
-            "[提示] 已取消应用增量更新；部分文件可能已改写，稍后可重新应用或运行一次校验修复。",
+            "[提示] 已取消应用更新；部分文件可能已改写，稍后可重新应用或运行一次校验修复。",
             Some("warn"),
         );
-        return OperationResult::failure(action, "已取消应用增量更新", Some(-1), finish_status());
+        return OperationResult::failure(action, "已取消应用更新", Some(-1), finish_status());
     }
     if let Some(message) = outcome_cancel_message(&outcome, stall.unwrap_or_default()) {
         emit_log(app, action, format!("[失败] {message}"), Some("error"));
@@ -1654,12 +1722,12 @@ pub fn run_incremental(
     if exit_code != 0 {
         let (label, hint) = if is_apply {
             (
-                "应用增量更新未完成",
-                "[提示] 请确认游戏已关闭且增量包已下载完整。若补丁应用失败，ww 可能回退为整套下载；也可以再做一次校验修复。",
+                "应用更新未完成",
+                "[提示] 请确认游戏已关闭且更新文件已下载完整。若应用失败，ww 可能回退为整套下载；也可以再做一次校验修复。",
             )
         } else {
             (
-                "下载增量包未完成",
+                "下载更新未完成",
                 "[提示] 请检查网络或代理设置（工具设置 / ww config），然后重试。",
             )
         };
@@ -1672,22 +1740,22 @@ pub fn run_incremental(
         emit_log(
             app,
             action,
-            "[完成] 增量更新已应用。建议接着运行一次「校验修复」核对文件。",
+            "[完成] 更新已应用。建议接着运行一次「校验修复」核对文件。",
             Some("success"),
         );
         OperationResult::success(
             action,
-            "增量更新已应用，建议随后做一次校验修复",
+            "更新已应用，建议随后做一次校验修复",
             finish_status(),
         )
     } else {
         emit_log(
             app,
             action,
-            "[完成] 增量更新包下载完成，可稍后在「增量更新」里选择应用。应用前请先关闭游戏。",
+            "[完成] 下载更新完成，可稍后在「手动处理更新」里选择应用。应用前请先关闭游戏。",
             Some("success"),
         );
-        OperationResult::success(action, "增量更新包下载完成，可稍后应用", finish_status())
+        OperationResult::success(action, "下载更新完成，可稍后应用", finish_status())
     }
 }
 
@@ -1722,7 +1790,7 @@ pub fn resume_download(app: &AppHandle, state: &AppState) -> OperationResult {
             emit_log(app, log_action, "> ww predownload（继续上次下载）", Some("command"));
             (
                 ww_args(&game_dir, &["predownload"]),
-                ResumeSpec::resumable("incremental-download", "增量更新包下载"),
+                ResumeSpec::resumable("incremental-download", "下载更新"),
                 None,
             )
         }
@@ -1843,7 +1911,7 @@ pub fn resume_download(app: &AppHandle, state: &AppState) -> OperationResult {
         let saved = crate::download::pending_download().is_some();
         let message = if saved { "更新已暂停，进度已保留" } else { "更新已暂停" };
         let log = if saved {
-            "[提示] 更新已暂停，进度已保留；进入游戏不受影响，稍后可从「增量更新」继续，下次打开也会询问是否续传。"
+            "[提示] 更新已暂停，进度已保留；进入游戏不受影响，稍后可从「手动处理更新」继续，下次打开也会询问是否续传。"
         } else {
             "[提示] 更新已暂停；尚未产生可保存的下载进度。"
         };
@@ -1881,7 +1949,7 @@ pub fn resume_download(app: &AppHandle, state: &AppState) -> OperationResult {
         );
     }
     let message = match resume_kind.as_str() {
-        "incremental-download" => "上次的增量更新包下载已继续并完成，可稍后应用",
+        "incremental-download" => "上次的更新下载已继续并完成，可稍后应用",
         "checkout" => "上次的切换下载已继续并完成，可以正常启动游戏",
         _ => "上次的校验修复下载已继续并完成",
     };

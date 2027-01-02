@@ -55,7 +55,7 @@ const FOOTNOTES: Record<ToolId, string> = {
   cleanup: '仅清理 ww-manager 托管的缓存与档位；每次删除前都会再次确认。',
   settings: '修改会交给 ww-manager 校验并写入用户配置；不会改动游戏存档。',
   launch: '启动设置保存在启动器自己的 config.ini，仅影响 Linux 下的游戏启动；不会改动游戏文件。',
-  incremental: '下载只写入增量缓存；应用会修改游戏文件，必须先关闭游戏。',
+  incremental: '下载只写入更新缓存；应用会修改游戏文件，必须先关闭游戏。',
   verify: '校验针对公共资源与当前档位；发现缺失或损坏时会联网补齐。',
 };
 
@@ -273,7 +273,7 @@ function targetDetail(target: CleanupTarget, category: CleanupCategory): string 
   if (target.cleanup === 'digest') return 'md5 校验摘要；删除后下次校验会重新计算，不影响存档。';
   switch (target.key) {
     case 'download:pending':
-      return '尚未应用的增量计划与分包传输缓存。';
+      return '尚未应用的更新计划与分包传输缓存。';
     case 'download:history':
       return '已应用更新的历史包，可安全清理。';
     case 'temp:staging':
@@ -686,11 +686,11 @@ const SETTING_HELP: Record<string, string> = {
   'download.stall_rate': '判定卡住的速度阈值（字节/秒），低于它视为没有进展。',
   'download.global_stall_seconds': '所有连接都没有进展多久判定为卡住（秒），范围 10–1800。',
   'verify.workers': '校验文件的并行度，范围 1–32。',
-  'apply.workers': '应用增量包的并行度，范围 1–16。',
+  'apply.workers': '应用更新包的并行度，范围 1–16。',
   'incremental.pipeline_apply': '预下载时边下载边预合并补丁（true / false，默认 false，上游标注为实验性）：补丁生成在下载暂存区，不改游戏目录；预合并失败只告警，不会中断下载，之后应用仍会重试。开启后会额外占用磁盘空间和 CPU。',
   'checkout.cache_mode': '国际服切换的缓存策略：full 完整缓存、patch 补丁缓存、auto 按文件系统选择；官服 ↔ B 服不受影响。',
-  'remind.incremental': '更新提醒总开关（true / false）：开启后，交互终端里的 ww 命令结束时显示增量包或工具新版提醒。',
-  'remind.desktop': '桌面通知开关（true / false）：发现可下载的增量包或工具新版时发送系统通知；上游目前仅在 Linux 上支持，Windows 上不会弹通知。',
+  'remind.incremental': '更新提醒总开关（true / false）：开启后，交互终端里的 ww 命令结束时显示更新或工具新版提醒。',
+  'remind.desktop': '桌面通知开关（true / false）：发现可下载的更新或工具新版时发送系统通知；上游目前仅在 Linux 上支持，Windows 上不会弹通知。',
 };
 
 function sourceLabel(source: string): string {
@@ -1091,7 +1091,7 @@ function IncrementalPanel({ onStart }: { onStart: (mode: IncrementalMode) => voi
               <TriangleAlert size={18} strokeWidth={1.8} />
             </span>
             <div>
-              <h3 id="apply-confirm-title">确认应用已下载的增量包？</h3>
+              <h3 id="apply-confirm-title">确认应用已下载的更新？</h3>
               <p>这一步会修改现有游戏文件，请确认游戏已经关闭并已完成维护。</p>
             </div>
           </div>
@@ -1110,7 +1110,7 @@ function IncrementalPanel({ onStart }: { onStart: (mode: IncrementalMode) => voi
             </button>
             <button type="button" className="button button--gold" onClick={() => onStart('apply')}>
               <CheckCircle2 size={15} strokeWidth={1.9} aria-hidden="true" />
-              确认应用增量包
+              确认应用更新
             </button>
           </div>
         </div>
@@ -1126,7 +1126,7 @@ function IncrementalPanel({ onStart }: { onStart: (mode: IncrementalMode) => voi
           <Download size={19} strokeWidth={1.7} />
         </span>
         <span className="choice-button__copy">
-          <span className="choice-button__title">下载增量包</span>
+          <span className="choice-button__title">下载更新</span>
           <span className="choice-button__desc">
             只写入下载缓存，不改动游戏文件；游戏运行时也可以下载。
           </span>
@@ -1141,9 +1141,9 @@ function IncrementalPanel({ onStart }: { onStart: (mode: IncrementalMode) => voi
           <CheckCircle2 size={19} strokeWidth={1.7} />
         </span>
         <span className="choice-button__copy">
-          <span className="choice-button__title">应用增量包</span>
+          <span className="choice-button__title">应用已下载的更新</span>
           <span className="choice-button__desc">
-            把已下载的补丁写入游戏；需要先关闭游戏，应用后建议校验修复一次。
+            把已下载的更新写入游戏；需要先关闭游戏，应用后建议校验修复一次。
           </span>
         </span>
         <span className="choice-button__trail" aria-hidden="true">

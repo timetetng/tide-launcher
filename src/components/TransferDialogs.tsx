@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { DownloadProgress, LaunchAlert, PendingDownload, UpdateReminder } from '../api/types';
+import { reminderPredownloadCopy } from './updateCopy';
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -269,7 +270,8 @@ export function UpdateReminderPrompt({
   onStart,
   onLater,
 }: UpdateReminderPromptProps) {
-  const kindLabel = reminder.isPredownload ? '大版本预下载' : '版本更新';
+  const predownload = reminderPredownloadCopy(reminder);
+  const kindLabel = predownload ? '大版本预下载' : '版本更新';
   const scheduleLines = Array.isArray(reminder.scheduleLines)
     ? reminder.scheduleLines.filter((line) => typeof line === 'string' && line.trim().length > 0)
     : [];
@@ -289,7 +291,7 @@ export function UpdateReminderPrompt({
         <div className="transfer-popover__heading">
           <span className="transfer-popover__eyebrow">{kindLabel}</span>
           <h2 id="update-reminder-title" className="transfer-popover__title">
-            {reminder.title || (reminder.isPredownload ? '大版本可预下载' : '发现可用更新')}
+            {reminder.title || (predownload ? '大版本可预下载' : '发现可用更新')}
           </h2>
         </div>
         <button
@@ -305,9 +307,9 @@ export function UpdateReminderPrompt({
       </div>
 
       <p className="update-reminder-popover__desc">
-        {reminder.isPredownload
-          ? `上游检测到 ${target} 的预下载增量包，可以提前下载；当前版本仍可正常游玩。`
-          : `上游检测到 ${target} 的增量包，可以现在下载；也可以先进入游戏。`}
+        {predownload
+          ? `上游检测到 ${target} 的预下载更新，可以提前下载；当前版本仍可正常游玩。`
+          : `上游检测到 ${target} 的更新，可以现在下载；也可以先进入游戏。`}
       </p>
 
       {scheduleLines.length > 0 && (
@@ -334,12 +336,12 @@ export function UpdateReminderPrompt({
             disabled={busy}
             onClick={onStart}
           >
-            {reminder.isPredownload ? '后台预下载' : '立即下载'}
+            {predownload ? '后台预下载' : '立即下载'}
           </button>
         </div>
       </div>
       <p id="update-reminder-note" className="transfer-popover__note">
-        进入游戏时会自动暂停下载并保留进度；稍后提醒只在本会话收起，仍可在工具「增量更新」里手动下载。
+        进入游戏时会自动暂停下载并保留进度；稍后提醒只在本会话收起，仍可在「手动处理更新」里手动下载。
       </p>
     </div>
   );

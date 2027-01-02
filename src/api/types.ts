@@ -68,6 +68,15 @@ export interface RunEvent {
   progress: number | null;
 }
 
+/** Game process state tracked by the native host monitor. */
+export interface GameStatus {
+  running: boolean;
+  launching: boolean;
+  stopping: boolean;
+}
+
+export type GameStateEventListener = (status: GameStatus) => void;
+
 export interface OperationResult {
   ok: boolean;
   action: string;
@@ -268,6 +277,8 @@ export interface UpdateReminder {
   tier: string;
   commonVersion: string;
   tierVersion?: string;
+  releaseKind: 'patch' | 'minor' | 'major' | 'unknown';
+  applyPolicy: 'immediate' | 'wait_until_maintenance' | 'none';
   suppressedReason: string | null;
 }
 
@@ -282,6 +293,8 @@ export interface UpdatePlan {
   available: boolean;
   ready: boolean;
   predownload: boolean;
+  releaseKind: '' | 'patch' | 'minor' | 'major' | 'unknown';
+  applyPolicy: '' | 'immediate' | 'wait_until_maintenance' | 'none';
   server: string;
   tier: string;
   targetVersion: string;
@@ -325,6 +338,11 @@ export interface LauncherApi {
   cleanupDelete(request: CleanupDeleteRequest): Promise<CleanupDeleteResult>;
   systemAction(action: 'open-dir' | 'config' | 'github'): Promise<ActionResult>;
   forceKill(): Promise<KillResult>;
+  /** Latest game process state from the host monitor. */
+  gameStatus(): Promise<GameStatus>;
+  /** Gracefully stop the game and clear any pending hot-patch restart lock. */
+  stopGame(): Promise<OperationResult>;
+  listenGameStateEvents(listener: GameStateEventListener): Promise<() => void>;
   backendInfo(): Promise<BackendInfo>;
   backendInstall(): Promise<BackendInfo>;
   backendUpdate(): Promise<BackendInfo>;

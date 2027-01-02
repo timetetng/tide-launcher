@@ -43,8 +43,14 @@ import {
 import type { WallpaperAsset } from '../data/wallpapers';
 import type { ActivityStatus, BusyState, LogEntry, ToastState } from '../types';
 import { ActivityPanel } from './StagePanel';
-import { TideDownloadPanel, TideReadyPanel, TideResumePanel } from './TideTransfer';
+import {
+  TideDownloadPanel,
+  TideReadyPanel,
+  TideResumePanel,
+  isPlanPredownload,
+} from './TideTransfer';
 import type { ConnectionState } from './TitleBar';
+import { reminderPredownloadCopy } from './updateCopy';
 
 export interface TideChip {
   key: string;
@@ -233,7 +239,7 @@ function StatusPanel({
   } else if (!status.ok) {
     note = status.error ? `状态读取失败：${status.error}` : '状态读取失败，请检查启动配置。';
   } else if (gameUpdateAvailable && reminder !== null && !reminder.available && !hasPlan) {
-    note = `当前版本 ${status.version} 与最新 ${currentLatest?.version} 之间没有可用增量包，请重新下载游戏本体。`;
+    note = `当前版本 ${status.version} 与最新 ${currentLatest?.version} 之间没有可用更新，请重新下载游戏本体。`;
   } else if (busy) {
     const stage =
       busy.stage === 'checking'
@@ -392,7 +398,12 @@ export function TideRail({
   onCancelDownload,
 }: TideRailProps) {
   const showResume = pendingDownload !== null && resumeOpen;
-  const showReady = plan !== null && plan.available && plan.ready && planVisible;
+  const showReady =
+    plan !== null &&
+    plan.available &&
+    plan.ready &&
+    planVisible &&
+    isPlanPredownload(plan, reminder);
   return (
     <section className="tide-rail" aria-label="当前航行信息">
       {download ? (
@@ -445,6 +456,9 @@ interface TideHelmProps {
   currentServer: ServerId | '';
   selectedServer: ServerId;
   busy: BusyState | null;
+  gameRunning: boolean;
+  gameLaunching: boolean;
+  gameStopping: boolean;
   onlySwitch: boolean;
   status: StatusInfo;
   latestVersions: LatestVersions | null;
@@ -503,7 +517,8 @@ function TidePredownloadMenu({
   }, [open]);
 
   const target = reminder.targetVersion || '新版本';
-  const kind = reminder.isPredownload ? '预下载' : '更新';
+  const predownload = reminderPredownloadCopy(reminder);
+  const kind = predownload ? '预下载' : '更新';
   return (
     <div className={`predownload-menu${open ? ' is-open' : ''}`} ref={rootRef}>
       <button
@@ -517,7 +532,7 @@ function TidePredownloadMenu({
       >
         <Download size={18} strokeWidth={1.9} aria-hidden="true" />
         <span className="predownload-toggle__text">
-          <span className="predownload-toggle__sub">{reminder.isPredownload ? '可预下载' : '可更新'}</span>
+          <span className="predownload-toggle__sub">{predownload ? '可预下载' : '可更新'}</span>
           <span className="predownload-toggle__label">
             {kind} {target}
           </span>
@@ -527,7 +542,7 @@ function TidePredownloadMenu({
       {open && (
         <div className="predownload-popover" role="menu" aria-label={`${kind}菜单`}>
           <p className="predownload-popover__head">
-            {reminder.isPredownload ? '大版本预下载' : '版本更新'} · {target}
+            {predownload ? '大版本预下载' : '版本更新'} · {target}
           </p>
           <p className="predownload-popover__note">只写入更新缓存，不改动当前游戏文件，可先继续游戏。</p>
           <button
@@ -540,7 +555,7 @@ function TidePredownloadMenu({
               onStart();
             }}
           >
-            {reminder.isPredownload ? '后台预下载' : '立即下载'}
+            {predownload ? '后台预下载' : '立即下载'}
           </button>
           {!dismissed && (
             <button
@@ -566,6 +581,9 @@ export function TideHelm({
   currentServer,
   selectedServer,
   busy,
+  gameRunning,
+  gameLaunching,
+  gameStopping,
   onlySwitch,
   status,
   latestVersions,
@@ -590,14 +608,31 @@ export function TideHelm({
   const selected = serverById(selectedServer);
   const selectedName = selected?.name ?? selectedServer;
   const busyLabel = busy ? (onlySwitch ? '正在切换…' : '正在启动…') : '';
-  const launchLabel = busy ? busyLabel : onlySwitch ? '只切换服务器' : '进入游戏';
-  const launchDisabled = locked || !status.ok || !selected;
+  const launchBusy = busy !== null || gameLaunching || gameStopping;
+  const launchLabel = busy
+    ? busyLabel
+    : gameStopping
+      ? '正在关闭…'
+      : gameLaunching
+        ? '正在启动…'
+        : gameRunning
+          ? '关闭游戏'
+          : onlySwitch
+            ? '只切换服务器'
+            : '进入游戏';
+  const launchDisabled = locked || !status.ok || !selected || gameLaunching || gameStopping;
   const statusVersion = status.ok ? status.version : '版本未知';
   const launchSub = busy
     ? `${selectedName} · ${statusVersion}`
-    : onlySwitch
-      ? `${selectedName} · 不启动游戏`
-      : `${selectedName} · ${statusVersion}`;
+    : gameStopping
+      ? `${selectedName} · 正在退出`
+      : gameLaunching
+        ? `${selectedName} · 等待主进程`
+        : gameRunning
+          ? `${selectedName} · 运行中`
+          : onlySwitch
+            ? `${selectedName} · 不启动游戏`
+            : `${selectedName} · ${statusVersion}`;
 
   return (
     <section className="helm tide-helm" aria-label="启动台控制">
@@ -751,7 +786,7 @@ export function TideHelm({
           type="button"
           className="launch-button"
           id="launchButton"
-          aria-busy={busy !== null}
+          aria-busy={launchBusy}
           disabled={launchDisabled}
           onClick={onLaunch}
         >
@@ -760,7 +795,7 @@ export function TideHelm({
             <span className="launch-button__label">{launchLabel}</span>
           </span>
           <span className="launch-button__icon" aria-hidden="true">
-            {busy ? (
+            {launchBusy ? (
               <LoaderCircle className="spin" size={19} strokeWidth={1.9} />
             ) : (
               <ArrowUpRight size={19} strokeWidth={1.9} />
@@ -932,7 +967,7 @@ export function TideUtilityPanel({
           </span>
           <span className="manual-update-entry__copy">
             <strong>手动处理更新</strong>
-            <small>下载增量包 / 应用已下载的增量包</small>
+            <small>下载更新 / 应用已下载的更新</small>
           </span>
           <ChevronRight size={15} strokeWidth={1.9} aria-hidden="true" />
         </button>

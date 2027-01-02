@@ -287,8 +287,7 @@ pub struct GameProcess {
 }
 
 #[cfg(windows)]
-pub fn running_game_processes() -> Vec<GameProcess> {
-    let wanted = process_names();
+fn running_windows_processes(wanted: &[String]) -> Vec<GameProcess> {
     let mut cmd = hidden_command("tasklist.exe");
     cmd.args(["/FO", "CSV", "/NH"]);
     let Ok(output) = cmd.output() else {
@@ -313,6 +312,28 @@ pub fn running_game_processes() -> Vec<GameProcess> {
         }
     }
     result
+}
+
+#[cfg(windows)]
+pub fn running_game_processes() -> Vec<GameProcess> {
+    running_windows_processes(&process_names())
+}
+
+#[cfg(windows)]
+pub fn running_game_stop_processes() -> Vec<GameProcess> {
+    let mut wanted = process_names();
+    if std::env::var_os("WW_LAUNCHER_TEST_PROCESSES").is_none() {
+        for helper in [
+            "krsdkexternal.exe",
+            "pcgameplatform.exe",
+            "game_security_protection.exe",
+        ] {
+            if !wanted.iter().any(|name| name == helper) {
+                wanted.push(helper.to_string());
+            }
+        }
+    }
+    running_windows_processes(&wanted)
 }
 
 #[cfg(unix)]

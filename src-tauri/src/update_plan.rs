@@ -32,6 +32,8 @@ pub struct UpdatePlan {
     /// All packs have finished downloading; upstream may now apply the plan.
     pub ready: bool,
     pub predownload: bool,
+    pub release_kind: String,
+    pub apply_policy: String,
     pub server: String,
     pub tier: String,
     pub target_version: String,
@@ -102,6 +104,8 @@ fn read_plan(path: &PathBuf) -> UpdatePlan {
             .get("predownload")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        release_kind: text(object.get("release_kind")),
+        apply_policy: text(object.get("apply_policy")),
         server: text(object.get("server")),
         tier: text(object.get("tier")),
         target_version: common.to_version.clone(),
@@ -146,12 +150,15 @@ mod tests {
         fs::write(
             &path,
             r#"{"schema":1,"server":"cn","tier":"sd","ready":true,"predownload":true,
+              "release_kind":"major","apply_policy":"wait_until_maintenance",
               "packs":{"common":{"from_version":"3.8.0","to_version":"4.0.0"},
                        "sd":{"from_version":"3.8.0","to_version":"4.0.0"}}}"#,
         )
         .unwrap();
         let plan = read_plan(&path);
         assert!(plan.available && plan.ready && plan.predownload);
+        assert_eq!(plan.release_kind, "major");
+        assert_eq!(plan.apply_policy, "wait_until_maintenance");
         assert_eq!(plan.target_version, "4.0.0");
         assert_eq!(plan.packs.len(), 2);
         let _ = fs::remove_file(path);
