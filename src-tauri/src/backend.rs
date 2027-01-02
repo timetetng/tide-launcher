@@ -466,8 +466,8 @@ pub fn detect_game_state(game_dir: &Path) -> GameStateInfo {
         .as_ref()
         .and_then(|value| json_text(value, "appId"))
         .and_then(|app_id| server_from_app_id(&app_id).map(ToString::to_string));
-    let version = sdk_version
-        .or(config_version)
+    let version = config_version
+        .or(sdk_version)
         .or_else(|| latest_version(version_dirs(game_dir)));
     let server = sdk_server.or(config_server).or_else(|| {
         if game_dir.join("Client/Binaries/Win64/ThirdParty/KrPcSdk_Global").is_dir() {
@@ -1184,6 +1184,28 @@ mod tests {
         assert_eq!(state.server.as_deref(), Some("bilibili"));
         assert_eq!(state.active_tier.as_deref(), Some("sd"));
         assert_eq!(state.installed_tiers, vec!["sd".to_string()]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prefers_launcher_version_over_sdk_version() {
+        let root = std::env::temp_dir().join(format!("ww-backend-detect-hotfix-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        write_test_file(
+            &root,
+            "Client/Binaries/Win64/ThirdParty/KrPcSdk_Mainland/KRSDKRes/KRSDKConfig.json",
+            r#"{"KR_GameVersion":"4.0.2","KR_ChannelName":"official_PC"}"#,
+        );
+        write_test_file(
+            &root,
+            "launcherDownloadConfig.json",
+            r#"{"version":"4.0.3","appId":"10003","bundles":{"HD":{"version":"4.0.3","resourcePacks":["common","hd"]}}}"#,
+        );
+
+        let state = detect_game_state(&root);
+
+        assert_eq!(state.version.as_deref(), Some("4.0.3"));
+        assert_eq!(state.server.as_deref(), Some("cn"));
         let _ = fs::remove_dir_all(&root);
     }
 
